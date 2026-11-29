@@ -10,9 +10,9 @@ require (
 	github.com/dracory/entitystore v1.26.0
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.63.0
-	github.com/dracory/nodebase v0.14.0
-	github.com/dracory/noderun v0.9.0
-	github.com/dracory/nodestore v0.9.0
+	github.com/dracory/nodebase v0.15.0
+	github.com/dracory/noderun v0.10.0
+	github.com/dracory/nodestore v0.10.0
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.63.0
 )
