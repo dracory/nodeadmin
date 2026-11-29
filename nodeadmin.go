@@ -138,15 +138,24 @@ func New(opts Options) (Interface, error) {
 	// can drain undelivered work. A caller-supplied DurableInboxStore wins.
 	// This wiring is noderunner-specific — a mount-site detail, not part
 	// of the API contract — so it applies only to the stock engine.
+	// The durable stores (inbox/coordination/leases) are entitystore-backed
+	// and live in nodestore — one bundle built on the admin's shared
+	// entitystore instance, reused by each wiring block below.
+	var runStores *nodestore.RunStores
+	if sqlDB := opts.Store.GetEntityStore().GetDB(); sqlDB != nil {
+		if stores, err := nodestore.NewRunStores(opts.Store.GetEntityStore(), sqlDB); err == nil {
+			runStores = stores
+		} else {
+			log.Printf("nodeadmin: durable run stores unavailable: %v", err)
+		}
+	}
 	if engine, ok := opts.Engine.(*noderunner.WorkflowEngine); ok && engine.DurableInboxStore == nil {
-		if sqlDB := opts.Store.GetEntityStore().GetDB(); sqlDB != nil {
-			if inboxStore, err := noderunner.NewNeatInboxStore(sqlDB); err == nil {
-				engine.DurableInboxStore = inboxStore
-			} else {
-				// Degrade to the in-memory fallback rather than fail the
-				// mount — logged so the durability loss is visible.
-				log.Printf("nodeadmin: durable inbox store unavailable (in-memory inboxes): %v", err)
-			}
+		if runStores != nil {
+			engine.DurableInboxStore = runStores.Inbox
+		} else {
+			// Degrade to the in-memory fallback rather than fail the
+			// mount — logged so the durability loss is visible.
+			log.Printf("nodeadmin: durable inbox store unavailable (in-memory inboxes)")
 		}
 	}
 	// Distributed wait/notify coordination: the same shared DB stores
@@ -154,12 +163,10 @@ func New(opts Options) (Interface, error) {
 	// CoordinationStore wins; when wiring fails the nodes fail explicitly
 	// rather than degrading to process-local memory.
 	if engine, ok := opts.Engine.(*noderunner.WorkflowEngine); ok && engine.CoordinationStore == nil {
-		if sqlDB := opts.Store.GetEntityStore().GetDB(); sqlDB != nil {
-			if coordinationStore, err := noderunner.NewNeatCoordinationStore(sqlDB); err == nil {
-				engine.CoordinationStore = coordinationStore
-			} else {
-				log.Printf("nodeadmin: coordination store unavailable (wait/notify disabled): %v", err)
-			}
+		if runStores != nil {
+			engine.CoordinationStore = runStores.Coordination
+		} else {
+			log.Printf("nodeadmin: coordination store unavailable (wait/notify disabled)")
 		}
 	}
 	// Persistent function-node context (node/flow/global scopes): the
@@ -188,12 +195,10 @@ func New(opts Options) (Interface, error) {
 		// workflow_leases/runners tables — a caller-supplied
 		// LeaseStore wins, same precedence as the inbox store.
 		if engine.LeaseStore == nil {
-			if sqlDB := opts.Store.GetEntityStore().GetDB(); sqlDB != nil {
-				if leaseStore, err := noderunner.NewNeatLeaseStore(sqlDB); err == nil {
-					engine.LeaseStore = leaseStore
-				} else {
-					log.Printf("nodeadmin: lease store unavailable (single-runner mode): %v", err)
-				}
+			if runStores != nil {
+				engine.LeaseStore = runStores.Leases
+			} else {
+				log.Printf("nodeadmin: lease store unavailable (single-runner mode)")
 			}
 		}
 		// Deploy-time credential injection (P4): stored flows carry

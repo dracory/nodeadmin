@@ -7,12 +7,12 @@ require (
 	github.com/chromedp/chromedp v0.14.2
 	github.com/dracory/api v1.8.0
 	github.com/dracory/cdn v1.13.0
-	github.com/dracory/entitystore v1.24.0
+	github.com/dracory/entitystore v1.26.0
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.63.0
-	github.com/dracory/nodebase v0.13.0
-	github.com/dracory/noderun v0.8.0
-	github.com/dracory/nodestore v0.6.0
+	github.com/dracory/nodebase v0.14.0
+	github.com/dracory/noderun v0.9.0
+	github.com/dracory/nodestore v0.9.0
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.63.0
 )
