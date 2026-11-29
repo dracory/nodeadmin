@@ -46,9 +46,10 @@ import (
 // it through the WSL interface IP (browserURL); Go-side API calls use
 // localURL on 127.0.0.1.
 type testServer struct {
-	t   *testing.T
-	srv *httptest.Server
-	db  *sql.DB
+	t     *testing.T
+	srv   *httptest.Server
+	db    *sql.DB
+	store nodestore.StoreInterface
 }
 
 // localURL is the base for in-process HTTP calls.
@@ -122,7 +123,7 @@ func newTestServer(t *testing.T, dbPath string) *testServer {
 	srv.Listener = ln
 	srv.Start()
 
-	return &testServer{t: t, srv: srv, db: db}
+	return &testServer{t: t, srv: srv, db: db, store: nodeStore}
 }
 
 // close simulates a process stop: HTTP listener down, DB handle closed.

@@ -196,6 +196,20 @@ function initEditorApp() {
                 lastEventSeq: 0, // last event sequence seen by the poller
                 debugOpen: false,
                 debugEvents: [], // [{seq, time, node_id, node_name, level, message}]
+                // Traveller journal panel: current instances plus the selected
+                // instance's timeline/direct lineage. Payload text is never
+                // requested — the API exposes hash/size metadata only.
+                travellerOpen: false,
+                travellers: {
+                    instances: [],
+                    loading: false,
+                    error: '',
+                    selected: null,
+                    detailLoading: false,
+                    detailError: '',
+                    timeline: [],
+                    family: null
+                },
                 nodeTypes: [],
                 // Drawflow reassigns node ids on canvas rebuild, so the
                 // visible id often differs from the persisted backend id.
@@ -1104,6 +1118,7 @@ function initEditorApp() {
                     this.selectedWorkflow = data.workflow;
                     const viewEnv = data.workflow && data.workflow.view && data.workflow.view.env;
                     this.flowEnv = Array.isArray(viewEnv) ? viewEnv : [];
+                    this.resetTravellerState();
                     this.clearNodeStatuses();
                     this.renderFlow(this.selectedWorkflow);
                     this.applyView(this.selectedWorkflow.view);
@@ -1164,6 +1179,7 @@ function initEditorApp() {
              */
             deselectWorkflow() {
                 this.selectedWorkflow = null;
+                this.resetTravellerState();
                 this.flowTabs = [];
                 this.activeTab = null;
                 this.dirty = false;
@@ -3918,6 +3934,7 @@ function initEditorApp() {
                     this.runnerId = data.runner_id || null;
                     this.pollQueueDepths();
                     this.pollPendingCounts();
+                    if (this.travellerOpen) this.refreshTravellers(true);
                     if (Array.isArray(data.events)) this.appendDebugEvents(data.events);
                     if (typeof data.last_seq === 'number') this.lastEventSeq = data.last_seq;
                     this.paused = data.status === 'paused';
@@ -4214,6 +4231,7 @@ function initEditorApp() {
 
             toggleDebug() {
                 this.debugOpen = !this.debugOpen;
+                if (this.debugOpen) this.travellerOpen = false;
             },
 
             /**
@@ -4233,6 +4251,116 @@ function initEditorApp() {
 
             clearDebug() {
                 this.debugEvents = [];
+            },
+
+            /* ---- Traveller journal panel ---- */
+
+            resetTravellerState() {
+                this.travellers = {
+                    instances: [],
+                    loading: false,
+                    error: '',
+                    selected: null,
+                    detailLoading: false,
+                    detailError: '',
+                    timeline: [],
+                    family: null
+                };
+            },
+
+            async toggleTravellers() {
+                this.travellerOpen = !this.travellerOpen;
+                if (!this.travellerOpen) return;
+                this.debugOpen = false;
+                await this.refreshTravellers();
+            },
+
+            /**
+             * Refresh the current-instance table. Silent refreshes preserve
+             * the visible list on transient poll failures; manual refreshes
+             * surface errors in the panel.
+             */
+            async refreshTravellers(silent = false) {
+                if (!this.selectedWorkflow) {
+                    this.resetTravellerState();
+                    return;
+                }
+                if (!silent) this.travellers.loading = true;
+                try {
+                    const data = await this.api('/api/traveller-instances', {
+                        workflow_id: this.selectedWorkflow.id
+                    });
+                    const selectedID = this.travellers.selected && this.travellers.selected.id;
+                    this.travellers.instances = data.instances || [];
+                    this.travellers.error = '';
+                    const selected = this.travellers.instances.find(i => i.id === selectedID);
+                    if (selected) {
+                        this.travellers.selected = selected;
+                        await this.loadTravellerDetails(selectedID, true);
+                    } else {
+                        this.travellers.selected = null;
+                        this.travellers.timeline = [];
+                        this.travellers.family = null;
+                    }
+                } catch (err) {
+                    if (!silent) this.travellers.error = err.message;
+                    console.warn('Traveller refresh failed:', err.message);
+                } finally {
+                    this.travellers.loading = false;
+                }
+            },
+
+            async selectTraveller(instance) {
+                if (!instance || !instance.id) return;
+                this.travellers.selected = instance;
+                await this.loadTravellerDetails(instance.id);
+            },
+
+            /**
+             * Load the selected instance's ordered event timeline plus its
+             * direct parent/child lineage. Hash/size metadata is rendered;
+             * payload content is not available to this API.
+             */
+            async loadTravellerDetails(instanceID, silent = false) {
+                if (!this.selectedWorkflow || !instanceID) return;
+                if (!silent) this.travellers.detailLoading = true;
+                this.travellers.detailError = '';
+                try {
+                    const body = {
+                        workflow_id: this.selectedWorkflow.id,
+                        instance_id: instanceID
+                    };
+                    const results = await Promise.all([
+                        this.api('/api/traveller-instance-timeline', body),
+                        this.api('/api/traveller-instance-lineage', body)
+                    ]);
+                    this.travellers.timeline = results[0].events || [];
+                    this.travellers.family = results[1].lineage || null;
+                } catch (err) {
+                    this.travellers.detailError = err.message;
+                    if (!silent) {
+                        this.travellers.timeline = [];
+                        this.travellers.family = null;
+                    }
+                } finally {
+                    this.travellers.detailLoading = false;
+                }
+            },
+
+            travellerNodeLabel(nodeID) {
+                if (!nodeID) return 'workflow input';
+                const wfNode = ((this.selectedWorkflow && this.selectedWorkflow.nodes) || [])
+                    .find(n => String(n.id) === String(nodeID));
+                if (wfNode) {
+                    const data = wfNode.data || {};
+                    return data.name || data.label || wfNode.name || nodeID;
+                }
+                return nodeID;
+            },
+
+            travellerHash(hash) {
+                if (!hash) return '—';
+                return String(hash).length > 12 ? String(hash).slice(0, 12) + '…' : String(hash);
             },
 
             /**

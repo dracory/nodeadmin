@@ -491,6 +491,38 @@
             font-size: 0.8em;
             white-space: pre-wrap;
         }
+        .traveller-panel { width: 430px; }
+        .traveller-panel .traveller-section-title {
+            margin: 10px 0 4px;
+            font-size: .72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--bs-secondary-color);
+            letter-spacing: .05em;
+        }
+        .traveller-instance {
+            padding: 5px 6px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: var(--bs-border-radius-sm);
+            margin-bottom: 4px;
+            cursor: pointer;
+        }
+        .traveller-instance:hover { background: var(--bs-tertiary-bg); }
+        .traveller-instance.selected {
+            border-color: var(--na-accent);
+            background: rgba(224, 69, 42, .08);
+        }
+        .traveller-meta { color: var(--bs-secondary-color); font-size: .72rem; }
+        .traveller-family-col {
+            min-width: 0;
+            padding: 4px 6px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: var(--bs-border-radius-sm);
+        }
+        .traveller-event {
+            padding: 4px 0;
+            border-bottom: 1px solid var(--bs-border-color);
+        }
         /* format:"code" fields: vendored CodeMirror host + tab scaffold
            (On Start / On Message / On Stop, Node-RED style). The tab
            bar only appears when the schema has more than one code
@@ -805,6 +837,10 @@
                             @click="toggleDebug" title="Toggle debug panel">
                         <i class="fas fa-terminal"></i>
                     </button>
+                    <button class="btn btn-outline-secondary ms-2" :class="{ active: travellerOpen }"
+                            @click="toggleTravellers" title="Inspect traveller instances">
+                        <i class="fas fa-route"></i>
+                    </button>
                 </div>
                 </div>
                 <div v-if="activeFlowRole === 'component'"
@@ -1032,6 +1068,109 @@
                         <div v-if="debugEvents.length === 0" class="text-muted">
                             No messages yet. Run the workflow to see output.
                         </div>
+                    </div>
+                </div>
+
+                <!-- Traveller journal panel (read-only: locations,
+                     timeline, direct lineage; payload hash/size only) -->
+                <div class="debug-panel traveller-panel" v-show="travellerOpen">
+                    <div class="debug-header d-flex justify-content-between align-items-center">
+                        <span><i class="fas fa-route me-2"></i>Travellers</span>
+                        <span>
+                            <button class="btn btn-sm btn-outline-secondary py-0 px-1 me-1"
+                                    @click="refreshTravellers()" title="Refresh traveller instances">
+                                <i class="fas fa-sync-alt"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary py-0 px-1"
+                                    @click="travellerOpen = false" title="Close traveller panel">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </span>
+                    </div>
+                    <div class="debug-body">
+                        <div v-if="travellers.error" class="alert alert-danger py-1 px-2 small">
+                            {{ travellers.error }}
+                        </div>
+                        <div class="traveller-section-title d-flex justify-content-between">
+                            <span>Current instances</span>
+                            <span>{{ travellers.instances.length }}</span>
+                        </div>
+                        <div v-if="travellers.loading" class="text-muted">Loading…</div>
+                        <div v-else-if="travellers.instances.length === 0" class="text-muted">
+                            No traveller instances recorded for this workflow.
+                        </div>
+                        <button v-for="inst in travellers.instances" :key="inst.id" type="button"
+                                class="traveller-instance w-100 text-start bg-transparent"
+                                :class="{ selected: travellers.selected && travellers.selected.id === inst.id }"
+                                @click="selectTraveller(inst)">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong>{{ travellerNodeLabel(inst.location_node_id) }}</strong>
+                                <span class="badge" :class="{
+                                    'text-bg-primary': inst.state === 'claimed',
+                                    'text-bg-warning': inst.state === 'parked',
+                                    'text-bg-success': inst.state === 'completed',
+                                    'text-bg-danger': inst.state === 'failed',
+                                    'text-bg-secondary': !['claimed','parked','completed','failed'].includes(inst.state)
+                                }">{{ inst.state }}</span>
+                            </div>
+                            <div class="traveller-meta">
+                                {{ inst.id }} · {{ travellerHash(inst.payload_hash) }} · {{ inst.payload_size }} B
+                            </div>
+                        </button>
+
+                        <template v-if="travellers.selected">
+                            <div class="traveller-section-title">Family</div>
+                            <div v-if="travellers.detailError" class="alert alert-danger py-1 px-2 small">
+                                {{ travellers.detailError }}
+                            </div>
+                            <div v-if="travellers.detailLoading" class="text-muted">Loading details…</div>
+                            <div v-else-if="travellers.family" class="d-flex gap-2">
+                                <div class="traveller-family-col flex-fill">
+                                    <div class="traveller-meta mb-1">Parents</div>
+                                    <button v-for="p in travellers.family.parents" :key="'p-' + p.id" type="button"
+                                            class="d-block w-100 text-start border-0 bg-transparent p-0 mb-1"
+                                            @click="selectTraveller(p)">
+                                        {{ travellerNodeLabel(p.location_node_id) }}<br>
+                                        <span class="traveller-meta">{{ p.state }} · {{ p.id.slice(0, 8) }}</span>
+                                    </button>
+                                    <div v-if="travellers.family.parents.length === 0" class="traveller-meta">root</div>
+                                </div>
+                                <div class="traveller-family-col flex-fill">
+                                    <div class="traveller-meta mb-1">Children</div>
+                                    <button v-for="c in travellers.family.children" :key="'c-' + c.id" type="button"
+                                            class="d-block w-100 text-start border-0 bg-transparent p-0 mb-1"
+                                            @click="selectTraveller(c)">
+                                        {{ travellerNodeLabel(c.location_node_id) }}<br>
+                                        <span class="traveller-meta">{{ c.state }} · {{ c.id.slice(0, 8) }}</span>
+                                    </button>
+                                    <div v-if="travellers.family.children.length === 0" class="traveller-meta">none</div>
+                                </div>
+                            </div>
+                            <div v-if="travellers.family && travellers.family.edges.length" class="mt-2">
+                                <div v-for="edge in travellers.family.edges" :key="edge.id" class="traveller-meta">
+                                    {{ edge.edge_type }} · {{ edge.parent_instance_id.slice(0, 8) }} → {{ edge.child_instance_id.slice(0, 8) }}
+                                </div>
+                            </div>
+
+                            <div class="traveller-section-title">Timeline</div>
+                            <div v-if="travellers.timeline.length === 0" class="text-muted">
+                                No events recorded.
+                            </div>
+                            <div v-for="event in travellers.timeline" :key="event.id" class="traveller-event">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <strong>{{ event.event_type }}</strong>
+                                    <span class="traveller-meta">{{ formatEventTime(event.created_at) }}</span>
+                                </div>
+                                <div class="traveller-meta">
+                                    {{ travellerNodeLabel(event.from_node_id) }} → {{ travellerNodeLabel(event.to_node_id) }}
+                                    <span v-if="event.port"> · {{ event.port }}</span>
+                                </div>
+                                <div class="traveller-meta">
+                                    {{ travellerHash(event.payload_hash) }} · {{ event.payload_size }} B
+                                    <span v-if="event.reason"> · {{ event.reason }}</span>
+                                </div>
+                            </div>
+                        </template>
                     </div>
                 </div>
             </div>
