@@ -72,6 +72,8 @@ github.com/dracory/noderun v0.10.0 h1:M2JZSJZ9IPNm0X7uNYYnrPw46AscdSjHOmhXbdhsVz
 github.com/dracory/noderun v0.10.0/go.mod h1:63dW6au/vvuO7vPdvsiiNYlTB8KaHOrDF99/ocJYzYY=
 github.com/dracory/noderun v0.11.0 h1:+G0AAqQC2zJA48s84op2T6K1T4j2qpxm0jbLjoPMC9k=
 github.com/dracory/noderun v0.11.0/go.mod h1:3vPpmXdQ/I/H0RTgP48SYE6WdPaNmBif81T4Dk59w8Q=
+github.com/dracory/noderun v0.12.0 h1:dNSndLsp09HmKh2ad2Zsfj//S+vNMo/yQUhmyklferI=
+github.com/dracory/noderun v0.12.0/go.mod h1:YTQQAAmwoo5Q/R3SgBMlGuguPVeAhLbUACK2EATnp2s=
 github.com/dracory/nodestore v0.9.0 h1:dx778HD/JLMqh2n5PL0ApriFJvabqBlE8uBv4xsFECo=
 github.com/dracory/nodestore v0.9.0/go.mod h1:HB9niSyNzvo8sSeW8GwQ4g0Rl8uwGy/2rgfZPD88/Po=
 github.com/dracory/nodestore v0.10.0 h1:CqBzJnwnYG0qCI5H0EKGFzdFJ7bL5pts1tmnrkpu+io=
@@ -80,6 +82,8 @@ github.com/dracory/nodestore v0.14.0 h1:nM1OdWrY2blZbCaMWpO+WC3F0wLmq8OoO7uyFkVA
 github.com/dracory/nodestore v0.14.0/go.mod h1:CvBs9slIUlYE5we7t/ucSOu50jDqpyFnU60ShKmaolA=
 github.com/dracory/nodestore v0.15.0 h1:9dLMiS4gwXYWDZeOBNz+hhFdb0xkNHGUoUjCqExfhZM=
 github.com/dracory/nodestore v0.15.0/go.mod h1:CvBs9slIUlYE5we7t/ucSOu50jDqpyFnU60ShKmaolA=
+github.com/dracory/nodestore v0.15.1 h1:4BISmoAA6VdckE1Ip/6E0Lm1akNKoEMszn8sYIw7fbY=
+github.com/dracory/nodestore v0.15.1/go.mod h1:CvBs9slIUlYE5we7t/ucSOu50jDqpyFnU60ShKmaolA=
 github.com/dromara/carbon/v2 v2.7.2 h1:Rih5G1b7QK8SKw1VrvISpqAglKtOCAWpXU8qBaaYQ+c=
 github.com/dromara/carbon/v2 v2.7.2/go.mod h1:GHBwozp4XxEhCri2PaInUwMi7C2QwqulfFjxC0qx6TA=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=

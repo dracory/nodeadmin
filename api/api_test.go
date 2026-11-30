@@ -105,6 +105,11 @@ type fakeEngine struct {
 	lastSeq    int64
 	runnerID   string
 	partialHit bool
+
+	locations   []nodestore.RunLocationView
+	locationErr error
+	appliedReq  *nodestore.RunLocationOperationRequest
+	appliedView *nodestore.RunLocationView
 }
 
 func newFakeEngine() *fakeEngine {
@@ -194,6 +199,32 @@ func (f *fakeEngine) GetWorkflowSnapshot(workflowID string, since int64) (string
 
 func (f *fakeEngine) LeaseRunner(workflowID string) string {
 	return f.runnerID
+}
+
+// Run-location seam (Phase 3): the fake serves scripted location views
+// and records applied operations.
+func (f *fakeEngine) RunLocations(ctx context.Context, workflowID string) ([]nodestore.RunLocationView, error) {
+	if f.locationErr != nil {
+		return nil, f.locationErr
+	}
+	return f.locations, nil
+}
+
+func (f *fakeEngine) RunLocation(ctx context.Context, workflowID, itemID string) (*nodestore.RunLocationView, error) {
+	for i := range f.locations {
+		if f.locations[i].ID == itemID {
+			return &f.locations[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeEngine) ApplyRunLocationOperation(ctx context.Context, req nodestore.RunLocationOperationRequest) (*nodestore.RunLocationView, error) {
+	if f.locationErr != nil {
+		return nil, f.locationErr
+	}
+	f.appliedReq = &req
+	return f.appliedView, nil
 }
 
 /* ---- fake queue ---- */

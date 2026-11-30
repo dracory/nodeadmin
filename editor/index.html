@@ -523,6 +523,18 @@
             padding: 4px 0;
             border-bottom: 1px solid var(--bs-border-color);
         }
+        .traveller-location {
+            padding: 5px 6px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: var(--bs-border-radius-sm);
+            margin-bottom: 4px;
+        }
+        .traveller-location .btn { font-size: .68rem; }
+        .traveller-backlog-node {
+            font-size: .72rem;
+            padding: 2px 0;
+            color: var(--bs-secondary-color);
+        }
         /* format:"code" fields: vendored CodeMirror host + tab scaffold
            (On Start / On Message / On Stop, Node-RED style). The tab
            bar only appears when the schema has more than one code
@@ -1091,6 +1103,43 @@
                         <div v-if="travellers.error" class="alert alert-danger py-1 px-2 small">
                             {{ travellers.error }}
                         </div>
+                        <div class="traveller-section-title d-flex justify-content-between">
+                            <span>Backlog</span>
+                            <span>{{ travellers.locations.length }}</span>
+                        </div>
+                        <div v-if="travellers.locationsError" class="alert alert-danger py-1 px-2 small">
+                            {{ travellers.locationsError }}
+                        </div>
+                        <template v-if="travellers.backlog.length">
+                            <div v-for="node in travellers.backlog" :key="'bl-' + node.node_id" class="traveller-backlog-node">
+                                {{ travellerNodeLabel(node.node_id) }} · {{ node.count }} waiting
+                                <template v-if="node.oldest_age_seconds"> · oldest {{ queueItemAge(node.oldest_age_seconds) }}</template>
+                                · {{ node.states.join(', ') }}
+                            </div>
+                        </template>
+                        <div v-else-if="!travellers.locations.length" class="text-muted">
+                            No durable queue locations.
+                        </div>
+                        <div v-for="loc in travellers.locations" :key="'loc-' + loc.id" class="traveller-location">
+                            <div class="d-flex justify-content-between gap-2 align-items-center">
+                                <strong>{{ travellerNodeLabel(loc.node_id) }}</strong>
+                                <span class="badge text-bg-secondary">{{ loc.kind }}</span>
+                            </div>
+                            <div class="traveller-meta">
+                                {{ loc.id }} · {{ loc.state }}<template v-if="loc.status">/{{ loc.status }}</template>
+                                <template v-if="loc.payload_hash"> · {{ travellerHash(loc.payload_hash) }} · {{ loc.payload_size }} B</template>
+                                <template v-if="loc.claim_owner"> · claimed by {{ loc.claim_owner }}</template>
+                            </div>
+                            <div v-if="loc.eligible_actions && loc.eligible_actions.length" class="mt-1 d-flex flex-wrap gap-1">
+                                <button v-for="action in loc.eligible_actions" :key="loc.id + '-' + action" type="button"
+                                        class="btn btn-sm py-0 px-1"
+                                        :class="action === 'delete' ? 'btn-outline-danger' : 'btn-outline-secondary'"
+                                        @click="runLocationOp(loc, action)">
+                                    {{ action }}
+                                </button>
+                            </div>
+                        </div>
+
                         <div class="traveller-section-title d-flex justify-content-between">
                             <span>Current instances</span>
                             <span>{{ travellers.instances.length }}</span>

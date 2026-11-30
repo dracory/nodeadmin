@@ -11,8 +11,8 @@ require (
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.63.2
 	github.com/dracory/nodebase v0.15.2
-	github.com/dracory/noderun v0.11.0
-	github.com/dracory/nodestore v0.15.0
+	github.com/dracory/noderun v0.12.0
+	github.com/dracory/nodestore v0.15.1
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.63.0
 )

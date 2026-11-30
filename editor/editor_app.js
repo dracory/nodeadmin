@@ -4264,7 +4264,10 @@ function initEditorApp() {
                     detailLoading: false,
                     detailError: '',
                     timeline: [],
-                    family: null
+                    family: null,
+                    locations: [],
+                    backlog: [],
+                    locationsError: ''
                 };
             },
 
@@ -4290,6 +4293,7 @@ function initEditorApp() {
                     const data = await this.api('/api/traveller-instances', {
                         workflow_id: this.selectedWorkflow.id
                     });
+                    this.refreshRunLocations(silent);
                     const selectedID = this.travellers.selected && this.travellers.selected.id;
                     this.travellers.instances = data.instances || [];
                     this.travellers.error = '';
@@ -4307,6 +4311,60 @@ function initEditorApp() {
                     console.warn('Traveller refresh failed:', err.message);
                 } finally {
                     this.travellers.loading = false;
+                }
+            },
+
+            /**
+             * Refresh the durable queue-location backlog (hold/release/
+             * retry/delete/move candidates). Failure only marks the
+             * backlog section — older engines may not serve it.
+             */
+            async refreshRunLocations(silent = false) {
+                if (!this.selectedWorkflow) {
+                    this.travellers.locations = [];
+                    this.travellers.backlog = [];
+                    return;
+                }
+                try {
+                    const data = await this.api('/api/run-locations', {
+                        workflow_id: this.selectedWorkflow.id
+                    });
+                    this.travellers.locations = data.locations || [];
+                    this.travellers.backlog = data.backlog || [];
+                    this.travellers.locationsError = '';
+                } catch (err) {
+                    if (!silent) this.travellers.locationsError = err.message;
+                }
+            },
+
+            /**
+             * Apply one operator action on a durable location. Destructive
+             * actions confirm first; move asks for the target node. The
+             * engine reconciles its live queue after the durable change.
+             */
+            async runLocationOp(loc, action) {
+                if (!this.selectedWorkflow || !loc || !loc.id) return;
+                const body = {
+                    workflow_id: this.selectedWorkflow.id,
+                    item_id: loc.id,
+                    operation: action
+                };
+                if (action === 'delete' || action === 'move') {
+                    if (action === 'delete' && !confirm(`Delete queue location ${loc.id}? The traveller history is kept but the message will not be delivered.`)) {
+                        return;
+                    }
+                    if (action === 'move') {
+                        const target = prompt('Move to node id:', loc.node_id);
+                        if (!target) return;
+                        body.target_node_id = target.trim();
+                    }
+                }
+                try {
+                    await this.api('/api/run-location-operation', body);
+                    await this.refreshRunLocations();
+                    await this.refreshTravellers(true);
+                } catch (err) {
+                    this.travellers.locationsError = err.message;
                 }
             },
 
