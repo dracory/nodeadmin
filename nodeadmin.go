@@ -403,7 +403,9 @@ func (a *admin) render(w http.ResponseWriter, r *http.Request, webpageTitle, web
 // surface on "/" plus the JSON API under /api/*.
 func (a *admin) buildHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/api/", api.New(a.opts.Store, a.opts.Engine))
+	apiHandler := api.New(a.opts.Store, a.opts.Engine)
+	apiHandler.SetIdentityProvider(a.opts.GetAuthUserID)
+	mux.Handle("/api/", apiHandler)
 	// Dashboard: the runtime bridge (websocket sync + JSON manifest)
 	// on its two literal endpoints plus the client page shell on
 	// every other GET under the mount — deep links serve the shell,

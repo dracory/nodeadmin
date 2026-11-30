@@ -36,8 +36,20 @@ type runLocationRequest struct {
 	ItemID       string `json:"item_id,omitempty"`
 	Operation    string `json:"operation,omitempty"`
 	TargetNodeID string `json:"target_node_id,omitempty"`
-	Operator     string `json:"operator,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+}
+
+// operatorIdentity derives audit attribution from the authenticated
+// request identity. Client-supplied operator fields are never trusted —
+// when the host wires no identity provider the op is attributed to
+// "unknown".
+func (a *Api) operatorIdentity(r *http.Request) string {
+	if a.identityProvider != nil {
+		if id := a.identityProvider(r); id != "" {
+			return id
+		}
+	}
+	return "unknown"
 }
 
 func (a *Api) runLocationOperator() (runLocationOperator, error) {
@@ -187,7 +199,7 @@ func (a *Api) runLocationOperation(w http.ResponseWriter, r *http.Request) {
 		ItemID:       req.ItemID,
 		Operation:    req.Operation,
 		TargetNodeID: req.TargetNodeID,
-		Operator:     req.Operator,
+		Operator:     a.operatorIdentity(r),
 		Reason:       req.Reason,
 	})
 	if err != nil {

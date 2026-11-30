@@ -65,6 +65,11 @@ type Api struct {
 	store  nodestore.StoreInterface
 	engine EngineInterface
 	mux    *http.ServeMux
+	// identityProvider returns the server-side authenticated identity for
+	// audit attribution on mutations. Nil means the host did not wire one;
+	// operations are then attributed to "unknown" — never to a
+	// client-supplied field.
+	identityProvider func(r *http.Request) string
 }
 
 // New creates the API bound to a nodestore store and an engine. The
@@ -74,6 +79,14 @@ func New(store nodestore.StoreInterface, engine EngineInterface) *Api {
 	a := &Api{store: store, engine: engine}
 	a.mux = a.buildRoutes()
 	return a
+}
+
+// SetIdentityProvider wires the host's authenticated-user lookup so
+// mutation endpoints can attribute operator identity server-side. Audit
+// attribution must come from the authenticated request identity, never
+// from caller-supplied fields.
+func (a *Api) SetIdentityProvider(provider func(r *http.Request) string) {
+	a.identityProvider = provider
 }
 
 // ServeHTTP implements http.Handler. Cross-site browser writes are

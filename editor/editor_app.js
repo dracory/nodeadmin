@@ -208,7 +208,10 @@ function initEditorApp() {
                     detailLoading: false,
                     detailError: '',
                     timeline: [],
-                    family: null
+                    family: null,
+                    locations: [],
+                    backlog: [],
+                    locationsError: ''
                 },
                 nodeTypes: [],
                 // Drawflow reassigns node ids on canvas rebuild, so the

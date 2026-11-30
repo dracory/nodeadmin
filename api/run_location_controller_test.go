@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,8 @@ func TestRunLocationsList(t *testing.T) {
 }
 
 // TestRunLocationOperation verifies mutations route through the engine's
-// operator seam with the request fields forwarded verbatim.
+// operator seam — and that audit attribution comes from the server-side
+// authenticated identity, never from a client-supplied "operator" field.
 func TestRunLocationOperation(t *testing.T) {
 	engine := newFakeEngine()
 	engine.appliedView = &nodestore.RunLocationView{
@@ -66,9 +68,12 @@ func TestRunLocationOperation(t *testing.T) {
 		State: "queued", Status: "pending", EligibleActions: []string{"hold", "delete", "move"},
 	}
 	handler := New(newTestStore(t), engine)
+	handler.SetIdentityProvider(func(*http.Request) string { return "admin-tester" })
 
 	env, _ := postAPI(t, handler, "/api/run-location-operation", map[string]interface{}{
-		"workflow_id": "wf-1", "item_id": "loc-1", "operation": "release", "operator": "admin-tester", "reason": "manual",
+		// The client tries to spoof a different operator; the wired
+		// identity must win.
+		"workflow_id": "wf-1", "item_id": "loc-1", "operation": "release", "operator": "spoofed-root", "reason": "manual",
 	})
 	data := apiData(t, env, "/api/run-location-operation")
 	if data["location"].(map[string]interface{})["id"] != "loc-1" {
@@ -77,6 +82,21 @@ func TestRunLocationOperation(t *testing.T) {
 	req := engine.appliedReq
 	if req == nil || req.Operation != "release" || req.Operator != "admin-tester" || req.Reason != "manual" {
 		t.Fatalf("applied request = %#v", req)
+	}
+}
+
+// TestRunLocationOperationUnknownOperator attributes to "unknown" when
+// no identity provider is wired — still never to a client field.
+func TestRunLocationOperationUnknownOperator(t *testing.T) {
+	engine := newFakeEngine()
+	handler := New(newTestStore(t), engine)
+
+	postAPI(t, handler, "/api/run-location-operation", map[string]interface{}{
+		"workflow_id": "wf-1", "item_id": "loc-1", "operation": "delete", "operator": "spoofed-root",
+	})
+	req := engine.appliedReq
+	if req == nil || req.Operator != "unknown" {
+		t.Fatalf("unauthenticated op must attribute to \"unknown\", got %#v", req)
 	}
 }
 
