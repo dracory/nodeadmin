@@ -57,21 +57,18 @@ func TestEditorWorkflowDeleteStoppedConfirmAndClearSelection(t *testing.T) {
 	clickText(t, page, ".flow-item.workflow-row", workflowName)
 	waitElement(t, page, ".flow-tabs .flow-tab:not(.flow-tab-add)")
 
-	// Surface 1: selected-workflow toolbar.
+	// All three workflow-management surfaces expose the action.
 	waitElement(t, page, `button[title="Delete workflow"]`)
-
-	// Surface 2: workflow-row context menu.
 	openWorkflowContextMenu(t, page, workflowName)
 	waitElementText(t, page, ".flow-context-menu", "Delete workflow")
 	require.NoError(t, eval(page, `document.getElementById('app').__vue_app__._instance.proxy.closeWorkflowContextMenu()`, nil))
-
-	// Surface 3: Workflow Properties modal.
 	click(t, page, `i[title="Workflow properties"]`)
 	waitElement(t, page, "#workflowPropsModal.show")
 	waitElementText(t, page, "#workflowPropsModal", "Delete workflow")
 	clickText(t, page, "#workflowPropsModal button", "Cancel")
 
-	// Decline: the confirmation names the workflow, the attached nodes and
+	// Decline once through each surface: every entry point reaches the same
+	// confirmation, which names the workflow, the attached nodes and
 	// messages, and the exact total waiting-work count; nothing is deleted.
 	require.NoError(t, eval(page, `
 		window.__deleteConfirms = [];
@@ -80,10 +77,25 @@ func TestEditorWorkflowDeleteStoppedConfirmAndClearSelection(t *testing.T) {
 			return false;
 		};
 	`, nil))
-	click(t, page, `button[title="Delete workflow"]`)
-	eventually(t, 5*time.Second, "delete confirmation requested", func() bool {
+
+	openWorkflowContextMenu(t, page, workflowName)
+	clickText(t, page, ".flow-context-menu .dropdown-item", "Delete workflow")
+	eventually(t, 5*time.Second, "context-menu delete confirmation requested", func() bool {
 		return evalBool(t, page, `(window.__deleteConfirms || []).length === 1`)
 	})
+
+	click(t, page, `button[title="Delete workflow"]`)
+	eventually(t, 5*time.Second, "toolbar delete confirmation requested", func() bool {
+		return evalBool(t, page, `(window.__deleteConfirms || []).length === 2`)
+	})
+
+	click(t, page, `i[title="Workflow properties"]`)
+	waitElement(t, page, "#workflowPropsModal.show")
+	clickText(t, page, "#workflowPropsModal button", "Delete workflow")
+	eventually(t, 5*time.Second, "properties delete confirmation requested", func() bool {
+		return evalBool(t, page, `(window.__deleteConfirms || []).length === 3`)
+	})
+	clickText(t, page, "#workflowPropsModal button", "Cancel")
 	var confirmText string
 	require.NoError(t, eval(page, `(window.__deleteConfirms || [])[0] || ''`, &confirmText))
 	require.Contains(t, confirmText, workflowName)
