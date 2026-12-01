@@ -4211,6 +4211,12 @@ function initEditorApp() {
                 }
                 const wfId = String(this.selectedWorkflow.id);
                 if (this._runlocWf !== wfId) this.connectRunlocStream();
+                // Self-healing re-apply: the first stream frames can land
+                // before Drawflow finishes rendering nodes (and tab
+                // switches or node adds redraw afterwards), so the tick
+                // re-syncs the DOM with the latest counts every second.
+                // Idempotent — fresh data still arrives via the stream.
+                this.applyRunlocCounts(this.runlocCounts);
             },
 
             connectRunlocStream() {
