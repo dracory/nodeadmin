@@ -309,38 +309,38 @@ function initEditorApp() {
             }
 
             // Connection validation + dirty tracking via Drawflow events
-            this.editor.on('connectionCreated', info => this.onConnectionCreated(info));
+            this.editorOn('connectionCreated', info => this.onConnectionCreated(info));
             // Drag-wire quick-add (task 37): floweditor emits connectionDrop
             // when a wire is released off a valid port, carrying the source
             // port and the drop point already in canvas world coordinates.
-            this.editor.on('connectionDrop', info => this.onConnectionDrop(info));
+            this.editorOn('connectionDrop', info => this.onConnectionDrop(info));
             // Closing the Add Node modal without picking a type discards
             // the pending wire (Drawflow already removed the visual path)
             this.$refs.addNodeModal.addEventListener('hidden.bs.modal', () => {
                 this.pendingWire = null;
             });
-            this.editor.on('nodeCreated', id => { this.refreshOutputLabels(id); this.dirty = true; });
-            this.editor.on('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.dirty = true; });
+            this.editorOn('nodeCreated', id => { this.refreshOutputLabels(id); this.dirty = true; });
+            this.editorOn('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.dirty = true; });
             // Component port markers are nodes — adding/removing one
             // changes a definition's port count, so recompute the
             // child flow-derived palette entries (componentDefs computed
             // keys off flowTreeVersion).
             ['nodeCreated', 'nodeRemoved', 'import']
-                .forEach(ev => this.editor.on(ev, () => {
+                .forEach(ev => this.editorOn(ev, () => {
                     if (!this.suppressHistory) this.flowTreeVersion++;
                 }));
             // Node groups live in the editor's per-child flow model
             // (floweditor >= v0.2.0): export/import carry them and
             // removeNode/drop-time membership are enforced by the
             // library. App policy: properties modal, dirty, history.
-            this.editor.on('groupLabelDblclick', g => this.openGroupProps(g));
-            this.editor.on('groupMembershipChanged', () => {
+            this.editorOn('groupLabelDblclick', g => this.openGroupProps(g));
+            this.editorOn('groupMembershipChanged', () => {
                 this.dirty = true;
                 this.refreshDisabledDom();
                 this.pushHistoryDebounced();
             });
             ['groupCreated', 'groupRemoved', 'groupUpdated', 'groupMoved', 'groupResized']
-                .forEach(ev => this.editor.on(ev, () => {
+                .forEach(ev => this.editorOn(ev, () => {
                     this.dirty = true;
                     // Drop-time membership (task 38): dragging the last
                     // member out of a group fires groupRemoved mid
@@ -352,30 +352,30 @@ function initEditorApp() {
                     this.pushHistory();
                 }));
             ['nodeRemoved', 'nodeMoved', 'connectionRemoved', 'nodeDataChanged', 'translate', 'zoom']
-                .forEach(ev => this.editor.on(ev, () => { this.dirty = true; }));
+                .forEach(ev => this.editorOn(ev, () => { this.dirty = true; }));
 
             // History snapshots (task 09): record meaningful mutations.
             // connectionCreated pushes only after validation (see onConnectionCreated).
-            this.editor.on('nodeCreated', () => this.pushHistory());
-            this.editor.on('nodeRemoved', () => this.pushHistory());
-            this.editor.on('connectionRemoved', () => this.pushHistory());
-            this.editor.on('nodeDataChanged', () => this.pushHistory());
-            this.editor.on('nodeMoved', () => this.pushHistoryDebounced());
+            this.editorOn('nodeCreated', () => this.pushHistory());
+            this.editorOn('nodeRemoved', () => this.pushHistory());
+            this.editorOn('connectionRemoved', () => this.pushHistory());
+            this.editorOn('nodeDataChanged', () => this.pushHistory());
+            this.editorOn('nodeMoved', () => this.pushHistoryDebounced());
             this.historySnapshot = this.snapshotNow();
 
             // Selection tracking for copy/paste/duplicate
-            this.editor.on('nodeSelected', id => { this.lastSelectedNodeId = id; });
-            this.editor.on('nodeUnselected', () => { this.lastSelectedNodeId = null; });
+            this.editorOn('nodeSelected', id => { this.lastSelectedNodeId = id; });
+            this.editorOn('nodeUnselected', () => { this.lastSelectedNodeId = null; });
             // floweditor multiselect mirrors into selectedNodeIds (the
             // list "Group selected" consumes)
-            this.editor.on('selectionChanged', ids => {
+            this.editorOn('selectionChanged', ids => {
                 this.selectedNodeIds = (ids || []).map(String);
             });
 
             // Minimap refresh (task 08), debounced
             ['nodeCreated', 'nodeRemoved', 'nodeMoved', 'connectionCreated',
              'connectionRemoved', 'import', 'translate', 'zoom']
-                .forEach(ev => this.editor.on(ev, () => this.scheduleMinimap()));
+                .forEach(ev => this.editorOn(ev, () => this.scheduleMinimap()));
 
             // Keyboard shortcuts: Ctrl+Z/Y/C/V/D (task 09)
             this._keyHandler = e => this.onGlobalKeydown(e);
@@ -393,7 +393,7 @@ function initEditorApp() {
 
             // floweditor v0.6.0: child flow meta (label/role/enabled/env)
             // changes refresh the navigator tree.
-            this.editor.on('moduleMetaChanged', () => { this.flowTreeVersion++; });
+            this.editorOn('moduleMetaChanged', () => { this.flowTreeVersion++; });
 
             // Open node properties on click (not on drag or port clicks)
             let mouseDownPos = null;
@@ -1149,6 +1149,17 @@ function initEditorApp() {
                     this.renderFlow(this.selectedWorkflow);
                     this.applyView(this.selectedWorkflow.view);
                     this.dirty = false;
+                    // Deployment is server-managed workflow state, not a
+                    // per-tab UI guess: a freshly selected deployed workflow
+                    // must expose Stop (and deletion must stay gated) even
+                    // when it was deployed in another browser session.
+                    this.stopPolling();
+                    this.running = !!this.selectedWorkflow.deployed;
+                    this.paused = !!this.selectedWorkflow.paused;
+                    this.runnerId = null;
+                    this.executionId = null;
+                    this.lastEventSeq = 0;
+                    if (this.running) this.startPolling();
                     this.syncWorkflowParam();
                     this.connectRunlocStream();
                 } catch (err) {
@@ -1222,6 +1233,24 @@ function initEditorApp() {
              */
             nextNodeId() {
                 return this.pendingNodeIds.length ? this.pendingNodeIds.shift() : uuidV7();
+            },
+
+            /**
+             * editor.on with fault isolation: Drawflow's dispatch() runs
+             * listeners in order and lets a throw propagate into the call
+             * site — a failing handler inside nodeCreated would abort an
+             * addNode mid-render and drop every node after it. Route every
+             * app handler through here so a fault logs instead of killing
+             * the render/import in progress.
+             */
+            editorOn(event, fn) {
+                this.editor.on(event, (...args) => {
+                    try {
+                        fn(...args);
+                    } catch (err) {
+                        console.error(`editor '${event}' handler failed`, err);
+                    }
+                });
             },
 
             renderFlow(workflow) {
@@ -3683,6 +3712,107 @@ function initEditorApp() {
                 }
             },
 
+            /* ---- Workflow deletion ---- */
+
+            /**
+             * True when the workflow is deployed. The persisted flag is
+             * authoritative for rows in the Explorer; the live running flag
+             * covers a workflow deployed in this session before its row copy
+             * has been refreshed.
+             */
+            workflowIsDeployed(workflow) {
+                if (!workflow) return false;
+                if (workflow.deployed) return true;
+                return !!(this.selectedWorkflow &&
+                    String(this.selectedWorkflow.id) === String(workflow.id) && this.running);
+            },
+
+            workflowDeleteDisabled(workflow) {
+                return !workflow || this.workflowIsDeployed(workflow);
+            },
+
+            workflowDeleteTitle(workflow) {
+                return this.workflowIsDeployed(workflow)
+                    ? 'Stop the workflow before deleting'
+                    : 'Delete workflow';
+            },
+
+            /**
+             * Delete one workflow through the existing backend endpoint.
+             * The confirmation is deliberately synchronous and explicit:
+             * deleting a workflow permanently destroys its nodes and every
+             * waiting message, so the exact total is fetched immediately
+             * before the operator is asked. Returns true only when the
+             * backend delete succeeded.
+             */
+            async deleteWorkflowById(workflowId) {
+                const workflow = this.workflowById(workflowId) ||
+                    (this.selectedWorkflow && String(this.selectedWorkflow.id) === String(workflowId)
+                        ? this.selectedWorkflow : null);
+                if (!workflow) return false;
+                if (this.workflowIsDeployed(workflow)) {
+                    this.showToast('Stop the workflow before deleting it', 'warning');
+                    return false;
+                }
+
+                let waitingCount;
+                try {
+                    const locations = await this.api('/api/run-locations', { workflow_id: workflow.id });
+                    waitingCount = typeof locations.count === 'number' ? locations.count : 0;
+                } catch (err) {
+                    this.showToast('Delete unavailable — waiting-work count could not be fetched: ' + err.message, 'danger');
+                    return false;
+                }
+
+                const countText = waitingCount === 1 ? '1 waiting message' : waitingCount + ' waiting messages';
+                const message = 'Delete workflow "' + (workflow.name || workflow.id) + '"?\n\n' +
+                    'This will permanently delete the workflow, all attached nodes, and ' + countText + '.';
+                if (!confirm(message)) return false;
+
+                try {
+                    await this.api('/api/workflow-delete', { id: workflow.id });
+                } catch (err) {
+                    this.showToast('Workflow delete failed: ' + err.message, 'danger');
+                    return false;
+                }
+
+                const deletedId = String(workflow.id);
+                const wasSelected = !!(this.selectedWorkflow && String(this.selectedWorkflow.id) === deletedId);
+                this.workflows = this.workflows.filter(w => String(w.id) !== deletedId);
+
+                // Workflow groups are organization-only client-side data;
+                // drop the dead membership so a stale id cannot linger in
+                // the Explorer grouping after the document is gone.
+                let groupChanged = false;
+                this.workflowGroups.forEach(group => {
+                    const before = (group.workflows || []).length;
+                    group.workflows = (group.workflows || []).filter(id => String(id) !== deletedId);
+                    if (group.workflows.length !== before) groupChanged = true;
+                });
+                if (groupChanged) this.saveWorkflowGroups();
+
+                if (wasSelected) {
+                    this.stopPolling();
+                    this.running = false;
+                    this.paused = false;
+                    this.runnerId = null;
+                    this.deselectWorkflow();
+                    this.syncWorkflowParam();
+                }
+                this.showToast('Workflow deleted', 'success');
+                return true;
+            },
+
+            /** Delete the selected workflow, closing its properties modal only after success. */
+            async deleteSelectedWorkflow() {
+                if (!this.selectedWorkflow) return;
+                const deleted = await this.deleteWorkflowById(this.selectedWorkflow.id);
+                if (deleted && this.$refs.workflowPropsModal) {
+                    const modal = bootstrap.Modal.getInstance(this.$refs.workflowPropsModal);
+                    if (modal) modal.hide();
+                }
+            },
+
             /* ---- Workflow properties (rename + flow-level view settings) ---- */
 
             /**
@@ -3833,6 +3963,25 @@ function initEditorApp() {
             /* ---- Execution controls (run/stop + status polling) ---- */
 
             /**
+             * Mirror the server-managed deployed flag onto both copies the
+             * editor holds (the fetched selected workflow and the Explorer
+             * row). Delete availability reads that flag, so deploy/stop must
+             * keep it current without waiting for a full list reload.
+             */
+            markWorkflowDeployed(workflowId, deployed) {
+                const wid = String(workflowId);
+                if (this.selectedWorkflow && String(this.selectedWorkflow.id) === wid) {
+                    this.selectedWorkflow.deployed = deployed;
+                    if (!deployed) this.selectedWorkflow.paused = false;
+                }
+                const row = this.workflowById(wid);
+                if (row) {
+                    row.deployed = deployed;
+                    if (!deployed) row.paused = false;
+                }
+            },
+
+            /**
              * Start the selected workflow and begin polling for status
              */
             async runWorkflow() {
@@ -3849,6 +3998,7 @@ function initEditorApp() {
                 try {
                     const data = await this.api('/api/workflow-start', { id: this.selectedWorkflow.id });
                     this.executionId = data.execution_id || null;
+                    this.markWorkflowDeployed(this.selectedWorkflow.id, true);
                     this.running = true;
                     this.paused = data.status === 'paused';
                     this.debugOpen = true;
@@ -3866,6 +4016,7 @@ function initEditorApp() {
                 if (!this.selectedWorkflow) return;
                 try {
                     await this.api('/api/workflow-stop', { id: this.selectedWorkflow.id });
+                    this.markWorkflowDeployed(this.selectedWorkflow.id, false);
                     this.showToast('Workflow undeployed', 'info');
                 } catch (err) {
                     this.showToast('Stop failed: ' + err.message, 'danger');

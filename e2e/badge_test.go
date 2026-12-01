@@ -21,8 +21,8 @@ func TestEditorRunLocationBadges(t *testing.T) {
 	created := apiPost(t, srv.localURL(), "/api/workflow-create", map[string]any{
 		"name": "E2E Badges",
 		"nodes": []map[string]any{
-			{"id": "node-a", "type": "junction", "position": map[string]any{"x": 100, "y": 100}, "data": map[string]any{}},
-			{"id": "node-b", "type": "junction", "position": map[string]any{"x": 300, "y": 50}, "data": map[string]any{}},
+			{"id": "aaaa1111-1111-4111-8111-aaaaaaaaaaaa", "type": "junction", "position": map[string]any{"x": 100, "y": 100}, "data": map[string]any{}},
+			{"id": "bbbb2222-2222-4222-8222-bbbbbbbbbbbb", "type": "junction", "position": map[string]any{"x": 300, "y": 50}, "data": map[string]any{}},
 		},
 	})
 	workflow := created["workflow"].(map[string]any)
@@ -30,15 +30,15 @@ func TestEditorRunLocationBadges(t *testing.T) {
 
 	entityStore := srv.store.GetEntityStore()
 	seedE2EEntity(t, entityStore, "noderun_inbox_item", map[string]string{
-		"workflow_id": workflowID, "node_id": "node-b", "status": "held",
+		"workflow_id": workflowID, "node_id": "bbbb2222-2222-4222-8222-bbbbbbbbbbbb", "status": "held",
 		"seq_ms": "1000", "payload": `{"id":"m-held","payload":"held-secret","metadata":{}}`,
 	})
 	seedE2EEntity(t, entityStore, "noderun_inbox_item", map[string]string{
-		"workflow_id": workflowID, "node_id": "node-b", "status": "pending",
+		"workflow_id": workflowID, "node_id": "bbbb2222-2222-4222-8222-bbbbbbbbbbbb", "status": "pending",
 		"seq_ms": "2000", "payload": `{"id":"m-queued","payload":"queued-secret","metadata":{}}`,
 	})
 	seedE2EEntity(t, entityStore, "noderun_inbox_item", map[string]string{
-		"workflow_id": workflowID, "node_id": "node-b", "status": "pending",
+		"workflow_id": workflowID, "node_id": "bbbb2222-2222-4222-8222-bbbbbbbbbbbb", "status": "pending",
 		"seq_ms": "2500", "payload": `{"id":"m-queued2","payload":"queued-secret-2","metadata":{}}`,
 	})
 
@@ -48,14 +48,14 @@ func TestEditorRunLocationBadges(t *testing.T) {
 	clickText(t, page, ".flow-item.workflow-row", "E2E Badges")
 	waitElement(t, page, ".flow-tabs .flow-tab:not(.flow-tab-add)")
 
-	// The badge appears on node-b with the consolidated count of 3 —
+	// The badge appears on bbbb2222-2222-4222-8222-bbbbbbbbbbbb with the consolidated count of 3 —
 	// the workflow is STOPPED (never deployed), proving badges tell the
-	// truth about parked work independent of run state. node-a has no
+	// truth about parked work independent of run state. aaaa1111-1111-4111-8111-aaaaaaaaaaaa has no
 	// work: its badge stays hidden (zero-hide).
-	eventually(t, 10*time.Second, "badge on node-b shows 3", func() bool {
+	eventually(t, 10*time.Second, "badge on bbbb2222-2222-4222-8222-bbbbbbbbbbbb shows 3", func() bool {
 		var text string
 		if err := eval(page, `(function(){
-			const el = document.querySelector('#node-node-b .pending-badge');
+			const el = document.querySelector('#node-bbbb2222-2222-4222-8222-bbbbbbbbbbbb .pending-badge');
 			return el && !el.classList.contains('d-none') ? el.textContent : '';
 		})()`, &text); err != nil {
 			return false
@@ -64,22 +64,22 @@ func TestEditorRunLocationBadges(t *testing.T) {
 	})
 	var nodeAHidden bool
 	require.NoError(t, eval(page, `(function(){
-		const el = document.querySelector('#node-node-a .pending-badge');
+		const el = document.querySelector('#node-aaaa1111-1111-4111-8111-aaaaaaaaaaaa .pending-badge');
 		return !el || el.classList.contains('d-none');
 	})()`, &nodeAHidden))
-	require.True(t, nodeAHidden, "node-a badge must be hidden at zero")
+	require.True(t, nodeAHidden, "aaaa1111-1111-4111-8111-aaaaaaaaaaaa badge must be hidden at zero")
 
 	// Tooltip carries the exact count and state breakdown.
 	var title string
 	require.NoError(t, eval(page, `(function(){
-		const el = document.querySelector('#node-node-b .pending-badge');
+		const el = document.querySelector('#node-bbbb2222-2222-4222-8222-bbbbbbbbbbbb .pending-badge');
 		return el ? (el.getAttribute('title') || '') : '';
 	})()`, &title))
 	require.Contains(t, title, "3 waiting", "tooltip breakdown: %q", title)
 
 	// Click the badge: the waiting-work list opens with per-row eligible
 	// actions and no payload text anywhere.
-	require.NoError(t, eval(page, `document.querySelector('#node-node-b .pending-badge').click()`, nil))
+	require.NoError(t, eval(page, `document.querySelector('#node-bbbb2222-2222-4222-8222-bbbbbbbbbbbb .pending-badge').click()`, nil))
 	waitElement(t, page, "#badgeListModal table")
 	eventually(t, 5*time.Second, "badge list rows render", func() bool {
 		return elementsLen(t, page, "#badgeListModal tbody tr") == 3
