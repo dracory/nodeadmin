@@ -24,17 +24,21 @@ func TestRunLocationsList(t *testing.T) {
 			EnqueuedAt: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano), Held: true},
 		{ID: "loc-3", WorkflowID: "wf-1", NodeID: "node-a", Kind: "traveller", State: "failed",
 			PayloadHash: "hash-3", PayloadSize: 4, EligibleActions: []string{"retry", "delete", "move"}},
+		{ID: "loc-4", WorkflowID: "wf-1", NodeID: "node-c", Kind: "timer", State: "timer", Status: "pending",
+			DueAt: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Action: "delay-release",
+			TimerKey: "hold:message-1", TimerGroup: "hold", PayloadHash: "hash-4", PayloadSize: 12,
+			EligibleActions: []string{"release", "delete"}},
 	}
 	handler := New(newTestStore(t), engine)
 
 	env, _ := postAPI(t, handler, "/api/run-locations", map[string]interface{}{"workflow_id": "wf-1"})
 	data := apiData(t, env, "/api/run-locations")
-	if got := data["count"]; got != float64(3) {
-		t.Fatalf("count = %v, want 3", got)
+	if got := data["count"]; got != float64(4) {
+		t.Fatalf("count = %v, want 4", got)
 	}
 	backlog := data["backlog"].([]interface{})
-	if len(backlog) != 2 {
-		t.Fatalf("backlog groups = %d, want 2: %#v", len(backlog), backlog)
+	if len(backlog) != 3 {
+		t.Fatalf("backlog groups = %d, want 3: %#v", len(backlog), backlog)
 	}
 	byNode := map[string]map[string]interface{}{}
 	for _, raw := range backlog {
@@ -50,6 +54,18 @@ func TestRunLocationsList(t *testing.T) {
 	}
 	if len(nodeB["states"].([]interface{})) != 1 || len(nodeB["kinds"].([]interface{})) != 2 {
 		t.Fatalf("node-b states/kinds = %#v", nodeB)
+	}
+
+	locations := data["locations"].([]interface{})
+	var timer map[string]interface{}
+	for _, item := range locations {
+		loc := item.(map[string]interface{})
+		if loc["kind"] == "timer" {
+			timer = loc
+		}
+	}
+	if timer == nil || timer["due_at"] == "" || timer["action"] != "delay-release" || timer["timer_key"] != "hold:message-1" {
+		t.Fatalf("timer location projection missing due/action/key: %#v", timer)
 	}
 
 	raw, _ := json.Marshal(env)

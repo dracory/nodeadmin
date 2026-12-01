@@ -155,6 +155,7 @@ func (a *Api) buildRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /api/node-run-journal", a.nodeRunJournal)
 	mux.HandleFunc("POST /api/run-locations", a.runLocations)
 	mux.HandleFunc("POST /api/run-location-operation", a.runLocationOperation)
+	mux.HandleFunc("POST /api/node-delete-cascade", a.nodeDeleteCascade)
 	mux.HandleFunc("POST /api/traveller-instances", a.travellerInstances)
 	mux.HandleFunc("POST /api/traveller-instance-timeline", a.travellerInstanceTimeline)
 	mux.HandleFunc("POST /api/traveller-instance-lineage", a.travellerInstanceLineage)

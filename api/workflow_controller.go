@@ -238,9 +238,26 @@ func (a *Api) deleteWorkflow(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow id is required"))
 		return
 	}
+	// A deployed workflow cannot be deleted: its runner would keep
+	// mutating durable rows beneath the purge. The deployed flag is
+	// server-managed truth (boot resume keys off it); the operator must
+	// stop the workflow first.
+	if existing, err := a.store.WorkflowFindByID(r.Context(), req.ID); err == nil && existing != nil && existing.GetDeployed() {
+		respond(w, guapi.Error("workflow is deployed — stop it before deleting"))
+		return
+	}
 	if err := a.store.WorkflowDeleteByID(r.Context(), req.ID); err != nil {
 		respond(w, guapi.Error(err.Error()))
 		return
+	}
+	// Purge the workflow's durable runtime rows (inbox/traveller/timer/
+	// journal) so parked work neither leaks storage nor resurrects
+	// against a future workflow reusing the id. The purge is permanent
+	// by design — the client confirmation names the count.
+	if purger, ok := a.store.(interface {
+		DeleteWorkflowInbox(workflowID string) error
+	}); ok {
+		_ = purger.DeleteWorkflowInbox(req.ID)
 	}
 	// Cascade the workflow's non-child records (nodes/edges already
 	// cascade inside WorkflowDeleteByID): secrets must not linger and

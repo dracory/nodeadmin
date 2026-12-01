@@ -113,6 +113,7 @@ type admin struct {
 	endpoints *endpointRouter
 	settings  *settings.Section
 	dashboard *dashboard.Hub // nil unless the engine is a noderunner host
+	realtime  *realtimeBridge // nil unless the engine reads run locations
 	routes    map[string]func(w http.ResponseWriter, r *http.Request)
 }
 
@@ -278,9 +279,18 @@ func New(opts Options) (Interface, error) {
 		// the UIWidgetSink seam and the hub is installed as the
 		// engine's deploy observer so scopes follow deploys/stops.
 		// ResumeDeployed below replays activations through it.
-		if hub, err := dashboard.New(dashboard.Options{Host: engine}); err == nil {
+		if hub, err := dashboard.New(dashboard.Options{Host: engine, SameOriginOnly: true}); err == nil {
 			engine.SetDeployObserver(hub)
 			a.dashboard = hub
+			// Editor realtime: run-location badge counts multiplexed onto
+			// the same client-visible socket as widget state. nodeadmin
+			// owns the topic semantics; the hub stays domain-neutral.
+			if reader, ok := interface{}(engine).(runLocationSource); ok && reader != nil {
+				bridge := newRealtimeBridge(reader, hub)
+				hub.SetTopicSnapshotter(bridge.snapshotter())
+				bridge.attach(engine)
+				a.realtime = bridge
+			}
 		} else {
 			log.Printf("nodeadmin: dashboard hub unavailable: %v", err)
 		}

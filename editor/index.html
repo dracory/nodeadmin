@@ -23,6 +23,13 @@
     <!-- Custom CSS -->
     <link href="/css/style.css" rel="stylesheet">
     <style>
+                /* Unified run-location badges: the legacy queue depth
+                   badge is superseded by the consolidated corner badge —
+                   hidden here so queue/checkpoint nodes never show
+                   duplicate conflicting counts. */
+                .queue-depth { display: none !important; }
+                .pending-badge { cursor: pointer; }
+
         /* Bootlegance "Theme Settings" dropdown (canonical demo.html pattern) */
         .theme-settings-menu { width: 300px; padding: 1rem; }
         .theme-settings-menu .theme-section-label {
@@ -1129,6 +1136,9 @@
                                 {{ loc.id }} · {{ loc.state }}<template v-if="loc.status">/{{ loc.status }}</template>
                                 <template v-if="loc.payload_hash"> · {{ travellerHash(loc.payload_hash) }} · {{ loc.payload_size }} B</template>
                                 <template v-if="loc.claim_owner"> · claimed by {{ loc.claim_owner }}</template>
+                                <template v-if="loc.due_at"> · due {{ loc.due_at }}</template>
+                                <template v-if="loc.action"> · {{ loc.action }}</template>
+                                <template v-if="loc.timer_key"> · key {{ loc.timer_key }}</template>
                             </div>
                             <div v-if="loc.eligible_actions && loc.eligible_actions.length" class="mt-1 d-flex flex-wrap gap-1">
                                 <button v-for="action in loc.eligible_actions" :key="loc.id + '-' + action" type="button"
@@ -1698,6 +1708,56 @@
     </div>
 
     <!-- Run-details modal: per-node journal of recent executions -->
+    <!-- Badge click list: the waiting durable messages of one node,
+         with eligible operator actions. Payload text never appears —
+         hash/size metadata only. -->
+    <div class="modal fade" id="badgeListModal" tabindex="-1" ref="badgeListModal">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="fas fa-layer-group me-2"></i>Waiting at {{ travellerNodeLabel(badgeList.nodeId) }}
+                        <span class="badge text-bg-info ms-2">{{ badgeList.items.length }}</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                @click="refreshBadgeList" :disabled="badgeList.loading">
+                            Refresh
+                        </button>
+                    </div>
+                    <div v-if="badgeList.error" class="alert alert-danger py-2">{{ badgeList.error }}</div>
+                    <div v-if="!badgeList.items.length && !badgeList.error" class="text-muted">
+                        No work waiting at this node.
+                    </div>
+                    <table v-if="badgeList.items.length" class="table table-sm align-middle">
+                        <thead>
+                            <tr><th>Location</th><th>Kind / State</th><th>Size</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="loc in badgeList.items" :key="loc.id">
+                                <td><code class="small">{{ loc.id }}</code></td>
+                                <td>{{ badgeRowLabel(loc) }}</td>
+                                <td class="text-muted">{{ loc.payload_size != null ? loc.payload_size + ' B' : '' }}</td>
+                                <td class="text-end text-nowrap">
+                                    <button v-for="action in (loc.eligible_actions || [])" :key="action"
+                                            type="button" class="btn btn-sm me-1"
+                                            :class="action === 'delete' ? 'btn-outline-danger' : 'btn-outline-primary'"
+                                            @click="badgeLocationOp(loc, action)">{{ action }}</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="runDetailsModal" tabindex="-1" ref="runDetailsModal">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">

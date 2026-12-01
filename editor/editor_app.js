@@ -239,6 +239,18 @@ function initEditorApp() {
                 // (context-menu "Run details"), powered by
                 // /api/node-run-journal.
                 runDetails: { nodeId: null, entries: [], size: 0, loading: false, error: '' },
+                // Unified run-location badges: per-node durable-work
+                // counts streamed over the multiplexed dashboard
+                // websocket, with REST polling as the fallback when the
+                // socket is unavailable. Counts are live for stopped
+                // workflows too — parked work still exists then.
+                runlocCounts: {},
+                runlocSocket: null,
+                runlocFallbackTimer: null,
+                // Badge click list: the waiting messages of one node
+                // with their eligible operator actions (no payload
+                // text — hash/size metadata only).
+                badgeList: { nodeId: null, items: [], loading: false, error: '' },
                 // Workflow properties modal (task
                 // workflow_properties): name/description ride
                 // the workflow document; the rest are flow-level
@@ -255,6 +267,12 @@ function initEditorApp() {
             };
         },
         mounted() {
+            // Run-location stream watch: a 1s tick reconciles the stream
+            // with the selected workflow regardless of which code path
+            // selected or rendered it — tree clicks, deep links, tab
+            // restores and imports all converge here without each needing
+            // to know about the stream.
+            this.runlocWatchTimer = setInterval(() => this.ensureRunlocStream(), 1000);
             const container = document.getElementById('drawflow');
             this.editor = new Drawflow(container);
             // Node ids are UUIDv7 instead of Drawflow's counter
@@ -393,6 +411,11 @@ function initEditorApp() {
                 // Queue inspect button: opens the queue panel, not properties
                 if (e.target.closest('.queue-inspect-btn')) {
                     this.openQueueInspect(nodeEl.id.replace('node-', ''));
+                    return;
+                }
+                // Run-location badge: opens the node's waiting-work list
+                if (e.target.closest('.pending-badge')) {
+                    this.openBadgeList(nodeEl.id.replace('node-', ''));
                     return;
                 }
                 const moved = Math.abs(e.clientX - mouseDownPos.x) + Math.abs(e.clientY - mouseDownPos.y);
@@ -1127,6 +1150,7 @@ function initEditorApp() {
                     this.applyView(this.selectedWorkflow.view);
                     this.dirty = false;
                     this.syncWorkflowParam();
+                    this.connectRunlocStream();
                 } catch (err) {
                     this.showToast('Failed to load workflow: ' + err.message, 'error');
                 }
@@ -1186,6 +1210,7 @@ function initEditorApp() {
                 this.flowTabs = [];
                 this.activeTab = null;
                 this.dirty = false;
+                this.disconnectRunlocStream();
             },
 
             /**
@@ -1365,6 +1390,12 @@ function initEditorApp() {
                 this.clearHistory();
                 this.refreshAllOutputLabels();
                 this.scheduleMinimap();
+                // Run-location badges stream hooks here — renderFlow is
+                // the one invariant point every selection path (tree
+                // click, deep link, tab restore, import) funnels through,
+                // so the stream follows the rendered workflow no matter
+                // which entry point rendered it.
+                this.connectRunlocStream();
             },
 
             /**
@@ -3935,8 +3966,6 @@ function initEditorApp() {
                     });
                     this.applyNodeStatuses(data.nodes || {});
                     this.runnerId = data.runner_id || null;
-                    this.pollQueueDepths();
-                    this.pollPendingCounts();
                     if (this.travellerOpen) this.refreshTravellers(true);
                     if (Array.isArray(data.events)) this.appendDebugEvents(data.events);
                     if (typeof data.last_seq === 'number') this.lastEventSeq = data.last_seq;
@@ -4158,7 +4187,225 @@ function initEditorApp() {
                 }
             },
 
-            /* ---- Run details: per-node execution journal ---- */
+            /* ---- Unified run-location badges (realtime stream) ---- */
+
+            /**
+             * Connect the multiplexed dashboard websocket and subscribe
+             * to the workflow's run-locations topic. Snapshot and update
+             * frames carry the same {counts: {nodeId: {total, states}}}
+             * shape. When the socket cannot connect or drops, REST
+             * polling of /api/run-locations takes over (2s cadence) —
+             * the fallback doubles as the resync path after reconnects.
+             */
+            /**
+             * Reconcile the stream with the selected workflow: connect
+             * when a workflow is selected and none is streaming (or the
+             * selection changed), disconnect when nothing is selected.
+             * Runs on the mounted() watch tick so every selection path
+             * is covered without per-path wiring.
+             */
+            ensureRunlocStream() {
+                if (!this.selectedWorkflow) {
+                    if (this._runlocWf) this.disconnectRunlocStream();
+                    return;
+                }
+                const wfId = String(this.selectedWorkflow.id);
+                if (this._runlocWf !== wfId) this.connectRunlocStream();
+            },
+
+            connectRunlocStream() {
+                this.disconnectRunlocStream();
+                if (!this.selectedWorkflow) return;
+                const wfId = this.selectedWorkflow.id;
+                this._runlocWf = String(wfId);
+                const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const url = proto + '//' + window.location.host +
+                    '/dashboard/ws?flow=' + encodeURIComponent(wfId) + '&topics=run-locations';
+                try {
+                    const ws = new WebSocket(url);
+                    this.runlocSocket = ws;
+                    ws.onopen = () => {
+                        try { ws.send(JSON.stringify({ type: 'subscribe', topic: 'run-locations' })); } catch (err) {}
+                    };
+                    ws.onmessage = (ev) => {
+                        try {
+                            const msg = JSON.parse(ev.data);
+                            if ((msg.type === 'topic-snapshot' || msg.type === 'topic-update') &&
+                                msg.topic === 'run-locations' && msg.data) {
+                                this.applyRunlocCounts(msg.data.counts || {});
+                            }
+                        } catch (err) {}
+                    };
+                    const drop = () => {
+                        if (this.runlocSocket === ws) {
+                            this.runlocSocket = null;
+                            this.startRunlocFallback();
+                        }
+                    };
+                    ws.onclose = drop;
+                    ws.onerror = () => { try { ws.close(); } catch (err) {} };
+                } catch (err) {
+                    this.runlocSocket = null;
+                    this.startRunlocFallback();
+                }
+                // The REST snapshot seeds the badges immediately — the
+                // websocket frame may lag behind first render.
+                this.pollRunlocCounts();
+            },
+
+            disconnectRunlocStream() {
+                this._runlocWf = null;
+                if (this.runlocSocket) {
+                    try { this.runlocSocket.close(); } catch (err) {}
+                    this.runlocSocket = null;
+                }
+                this.stopRunlocFallback();
+                this.runlocCounts = {};
+            },
+
+            startRunlocFallback() {
+                if (this.runlocFallbackTimer) return;
+                this.pollRunlocCounts();
+                this.runlocFallbackTimer = setInterval(() => this.pollRunlocCounts(), 2000);
+            },
+
+            stopRunlocFallback() {
+                if (this.runlocFallbackTimer) {
+                    clearInterval(this.runlocFallbackTimer);
+                    this.runlocFallbackTimer = null;
+                }
+            },
+
+            /**
+             * REST fallback / initial seed: fetch /api/run-locations and
+             * fold the per-node backlog summary into the badge shape.
+             */
+            async pollRunlocCounts() {
+                if (!this.selectedWorkflow) return;
+                try {
+                    const data = await this.api('/api/run-locations', {
+                        workflow_id: this.selectedWorkflow.id
+                    });
+                    const counts = {};
+                    (data.backlog || []).forEach(entry => {
+                        const states = {};
+                        (entry.states || []).forEach(s => { states[s] = (states[s] || 0) + 1; });
+                        counts[entry.node_id] = { total: entry.count || 0, states: states };
+                    });
+                    this.applyRunlocCounts(counts);
+                } catch (err) {
+                    // Undeployed/no substrate: badges stay empty.
+                }
+            },
+
+            /**
+             * Draw/update the corner badge on every canvas node from the
+             * run-location counts: hidden at zero, capped at "99+" with
+             * the exact count and per-state breakdown in the tooltip.
+             * This is the ONE consolidated badge per node — queue and
+             * checkpoint nodes included (their legacy depth badge is
+             * hidden by stylesheet to prevent duplicate counts).
+             */
+            applyRunlocCounts(counts) {
+                this.runlocCounts = counts || {};
+                document.querySelectorAll('#drawflow .drawflow-node').forEach(el => {
+                    const dfId = String(el.id || '').replace(/^node-/, '');
+                    const backendId = this.drawflowToBackend[dfId] || dfId;
+                    const info = counts[backendId];
+                    const total = info ? (info.total || 0) : 0;
+                    let badge = el.querySelector('.pending-badge');
+                    if (!badge) {
+                        badge = document.createElement('span');
+                        badge.className = 'pending-badge badge text-bg-info d-none';
+                        el.appendChild(badge);
+                    }
+                    if (total <= 0) {
+                        badge.classList.add('d-none');
+                        return;
+                    }
+                    badge.classList.remove('d-none');
+                    badge.textContent = total > 99 ? '99+' : String(total);
+                    const states = (info && info.states) || {};
+                    const parts = Object.keys(states).sort().map(s => states[s] + ' ' + s);
+                    badge.title = total + ' waiting' + (parts.length ? ' — ' + parts.join(', ') : '');
+                });
+                // Consolidation: the legacy per-queue depth badge must
+                // never compete with the unified badge.
+                document.querySelectorAll('#drawflow .queue-depth')
+                    .forEach(b => b.classList.add('d-none'));
+            },
+
+            /**
+             * Open the badge click list: the waiting messages of one
+             * node with their eligible operator actions. Payload text
+             * is never fetched — hash/size metadata only.
+             */
+            openBadgeList(dfNodeId) {
+                const backendId = this.drawflowToBackend[String(dfNodeId)] || String(dfNodeId);
+                this.badgeList.nodeId = backendId;
+                this.badgeList.error = '';
+                this.badgeList.items = [];
+                this.refreshBadgeList();
+                bootstrap.Modal.getOrCreateInstance(this.$refs.badgeListModal).show();
+            },
+
+            async refreshBadgeList() {
+                if (!this.selectedWorkflow || !this.badgeList.nodeId) return;
+                this.badgeList.loading = true;
+                try {
+                    const data = await this.api('/api/run-locations', {
+                        workflow_id: this.selectedWorkflow.id,
+                        node_id: this.badgeList.nodeId
+                    });
+                    const nodeId = String(this.badgeList.nodeId);
+                    this.badgeList.items = (data.locations || [])
+                        .filter(loc => String(loc.node_id) === nodeId);
+                    this.badgeList.error = '';
+                } catch (err) {
+                    this.badgeList.error = err.message;
+                } finally {
+                    this.badgeList.loading = false;
+                }
+            },
+
+            /**
+             * Apply one operator action from the badge list. Destructive
+             * actions confirm with a single click — the lighter ceremony
+             * the spec sets for this panel. Declining leaves the row
+             * untouched.
+             */
+            async badgeLocationOp(loc, action) {
+                if (!this.selectedWorkflow || !loc || !loc.id) return;
+                const body = {
+                    workflow_id: this.selectedWorkflow.id,
+                    item_id: loc.id,
+                    operation: action
+                };
+                if (action === 'delete' &&
+                    !confirm('Permanently delete this waiting message? It will not be delivered.')) {
+                    return;
+                }
+                if (action === 'move') {
+                    const target = prompt('Move to node id:', loc.node_id);
+                    if (!target) return;
+                    body.target_node_id = target.trim();
+                }
+                try {
+                    await this.api('/api/run-location-operation', body);
+                    await this.refreshBadgeList();
+                    this.pollRunlocCounts();
+                } catch (err) {
+                    this.badgeList.error = err.message;
+                }
+            },
+
+            badgeRowLabel(loc) {
+                const parts = [loc.kind || 'row', loc.state || ''];
+                if (loc.status && loc.status !== loc.state) parts.push(loc.status);
+                return parts.filter(Boolean).join(' / ');
+            },
+
+                        /* ---- Run details: per-node execution journal ---- */
 
             /**
              * Open the run-details modal for a canvas node (context
@@ -4756,10 +5003,28 @@ function initEditorApp() {
              * Delete a node by id (context menu); nodeRemoved records history
              */
             deleteNode(nodeId) {
+                // Deleting a node with parked work destroys the messages
+                // with it: confirm with the count, then cascade through
+                // the operator seam so the journal records the deletes.
+                const backendId = this.drawflowToBackend[String(nodeId)] || String(nodeId);
+                const info = this.runlocCounts[backendId];
+                const total = info ? (info.total || 0) : 0;
+                if (total > 0 &&
+                    !confirm('Delete this node? ' + total + ' waiting message' + (total === 1 ? '' : 's') +
+                        ' will be permanently deleted.')) {
+                    return;
+                }
                 try {
                     this.editor.removeNodeId('node-' + nodeId);
                 } catch (err) {
                     console.warn('Delete failed:', err);
+                }
+                if (total > 0 && this.selectedWorkflow) {
+                    this.api('/api/node-delete-cascade', {
+                        workflow_id: this.selectedWorkflow.id,
+                        node_id: backendId
+                    }).then(() => this.pollRunlocCounts())
+                      .catch(err => console.warn('Node cascade failed:', err.message));
                 }
                 this.dirty = true;
             },
@@ -5451,6 +5716,8 @@ function initEditorApp() {
             }
         },
         unmounted() {
+            this.disconnectRunlocStream();
+            if (this.runlocWatchTimer) clearInterval(this.runlocWatchTimer);
             this.stopPolling();
             if (this.minimapTimer) clearTimeout(this.minimapTimer);
             if (this.historyDebounce) clearTimeout(this.historyDebounce);
