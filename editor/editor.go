@@ -20,7 +20,7 @@ var indexHTML string
 //go:embed editor_app.js
 var editorAppJS string
 
-// Vendored CodeMirror 5 assets (core + javascript mode + stylesheet)
+// Vendored CodeMirror 5 assets (core + language modes + stylesheet)
 // embedded into the binary — the code-format field editor has no CDN
 // or runtime network dependency. If the script fails to parse or load
 // the dialog falls back to a plain textarea.
@@ -30,6 +30,39 @@ var codeMirrorJS string
 
 //go:embed vendor/javascript.min.js
 var codeMirrorJSMode string
+
+// Mode files are concatenated in dependency order: clike before php,
+// xml/css before htmlmixed, and htmlmixed before handlebars/php.
+//
+//go:embed vendor/modes/clike.js
+var codeMirrorClikeMode string
+
+//go:embed vendor/modes/xml.js
+var codeMirrorXMLMode string
+
+//go:embed vendor/modes/css.js
+var codeMirrorCSSMode string
+
+//go:embed vendor/modes/htmlmixed.js
+var codeMirrorHTMLMixedMode string
+
+//go:embed vendor/modes/handlebars.js
+var codeMirrorHandlebarsMode string
+
+//go:embed vendor/modes/markdown.js
+var codeMirrorMarkdownMode string
+
+//go:embed vendor/modes/python.js
+var codeMirrorPythonMode string
+
+//go:embed vendor/modes/sql.js
+var codeMirrorSQLMode string
+
+//go:embed vendor/modes/yaml.js
+var codeMirrorYAMLMode string
+
+//go:embed vendor/modes/php.js
+var codeMirrorPHPMode string
 
 //go:embed vendor/codemirror.min.css
 var codeMirrorCSS string
@@ -83,10 +116,23 @@ func (s *Section) Editor(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(js))
 		return
 	case "codeeditorjs":
-		// One response carries core + the javascript mode — the page
+		// One response carries core + all vendored modes — the page
 		// loads a single script tag.
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		_, _ = w.Write([]byte(codeMirrorJS + "\n" + codeMirrorJSMode))
+		_, _ = w.Write([]byte(strings.Join([]string{
+			codeMirrorJS,
+			codeMirrorJSMode,
+			codeMirrorClikeMode,
+			codeMirrorXMLMode,
+			codeMirrorCSSMode,
+			codeMirrorHTMLMixedMode,
+			codeMirrorHandlebarsMode,
+			codeMirrorMarkdownMode,
+			codeMirrorPythonMode,
+			codeMirrorSQLMode,
+			codeMirrorYAMLMode,
+			codeMirrorPHPMode,
+		}, "\n")))
 		return
 	case "codeeditorcss":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")

@@ -557,6 +557,19 @@
             font-size: 0.85rem;
         }
         .code-editor-fallback { font-family: var(--bs-font-monospace); font-size: 0.85rem; }
+        .expanded-code-editor-host { height: calc(100vh - 220px); min-height: 320px; }
+        .expanded-code-editor-host .CodeMirror {
+            height: 100%;
+            border: 1px solid var(--bs-border-color);
+            border-radius: var(--bs-border-radius);
+            font-family: var(--bs-font-monospace);
+            font-size: 0.9rem;
+        }
+        .expanded-code-editor-fallback {
+            height: calc(100vh - 220px);
+            min-height: 320px;
+            font-family: var(--bs-font-monospace);
+        }
 
         /* v2 skin accents (cosmetic only — no behavioral hooks):
            IBM Plex Mono on the explorer tree/tab strip, signal-red
@@ -1396,7 +1409,7 @@
                     <!-- Schema-driven form -->
                     <template v-if="editingNodeSchema">
                         <div v-for="field in editingNodeSchemaFields" :key="field.key" class="mb-3"
-                             v-show="schemaFieldVisible(field)">
+                             v-show="schemaFieldVisible(field) && !isCodeModeControl(field)">
                             <label v-if="field.field !== 'code' || isFirstCodeField(field)"
                                    class="form-label">
                                 {{ field.title }}
@@ -1539,6 +1552,19 @@
                                     </li>
                                 </ul>
                                 <div v-show="codeTabActive(field)">
+                                    <div v-if="field.codeModeField" class="d-flex justify-content-end align-items-center gap-2 mb-1">
+                                        <label class="small text-muted">{{ field.codeModeTitle || 'Highlighting' }}:</label>
+                                        <select class="form-select form-select-sm code-mode-select"
+                                                style="width: auto;"
+                                                v-model="editingNodeForm[field.codeModeField]"
+                                                @change="updateCodeEditorMode(field)">
+                                            <option v-for="opt in field.codeModeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                                        </select>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary code-editor-expand"
+                                                title="Expand editor" @click.prevent="openExpandedCodeEditor(field)">
+                                            <i class="fas fa-expand"></i>
+                                        </button>
+                                    </div>
                                     <div class="code-editor-host" :data-code-field="field.key"
                                          v-show="codeEditorActive(field.key)"></div>
                                     <textarea class="form-control code-editor-fallback" rows="10"
@@ -1597,6 +1623,46 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-primary" @click="saveNodeProperties">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Expanded code editor (Node-RED template-style): a larger
+         surface for the active format:"code" field. Done applies the
+         edits back to the properties modal; Cancel discards them. The
+         static backdrop prevents accidental click-loss of long text. -->
+    <div class="modal fade" id="expandedCodeModal" tabindex="-1" ref="expandedCodeModal"
+         data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-fullscreen">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="fas fa-expand me-2"></i>Edit
+                        <span v-if="expandedCodeField">{{ expandedCodeField.title }}</span>
+                    </h5>
+                    <div v-if="expandedCodeField && expandedCodeField.codeModeField"
+                         class="d-flex align-items-center gap-2 ms-auto me-3">
+                        <label class="small text-muted">{{ expandedCodeField.codeModeTitle || 'Highlighting' }}:</label>
+                        <select class="form-select form-select-sm expanded-code-mode-select"
+                                style="width: auto;"
+                                v-model="editingNodeForm[expandedCodeField.codeModeField]"
+                                @change="updateCodeEditorMode(expandedCodeField)">
+                            <option v-for="opt in expandedCodeField.codeModeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn-close" aria-label="Cancel"
+                            @click="cancelExpandedCodeEditor"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="expanded-code-editor-host" v-show="expandedCodeEditorOk"></div>
+                    <textarea class="form-control expanded-code-editor-fallback"
+                              v-model="expandedCodeValue"
+                              v-show="!expandedCodeEditorOk"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @click="cancelExpandedCodeEditor">Cancel</button>
+                    <button type="button" class="btn btn-primary expanded-code-done" @click="applyExpandedCodeEditor">Done</button>
                 </div>
             </div>
         </div>

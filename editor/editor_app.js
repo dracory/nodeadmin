@@ -92,6 +92,13 @@ function initEditorApp() {
                 // On Start / On Message / On Stop) — '' picks the first
                 // code field in schema order.
                 codeActiveTab: '',
+                // Expanded code editor surface (Node-RED template-style):
+                // the field being edited, a copy of its text while the
+                // modal is open, and the larger CodeMirror instance.
+                expandedCodeField: null,
+                expandedCodeValue: '',
+                expandedCodeEditor: null,
+                expandedCodeEditorOk: false,
                 nodeTypeSearch: '',
                 // Palette grouping: collapsed state per category name,
                 // session-scoped (all groups start expanded — pick noted
@@ -3260,9 +3267,19 @@ function initEditorApp() {
                     let field = this.schemaFieldType(prop);
                     let options = this.schemaOptions(prop);
                     let itemFields = null;
-                    let value = nodeData && nodeData[key] !== undefined ? nodeData[key]
-                        : (prop.default !== undefined ? prop.default
-                            : (field === 'checkbox' ? false : (field === 'json' ? {} : '')));
+                    let value;
+                    if (nodeData && nodeData[key] !== undefined) {
+                        value = nodeData[key];
+                    } else {
+                        // fallbackKey lets an editor-only preference adopt
+                        // a legacy/interop key's value without making that
+                        // key part of this schema field's runtime meaning.
+                        const fallback = prop.fallbackKey && nodeData ? nodeData[prop.fallbackKey] : undefined;
+                        const fallbackOk = fallback !== undefined && (!options || options.some(o => o.value === fallback));
+                        if (fallbackOk) value = fallback;
+                        else if (prop.default !== undefined) value = prop.default;
+                        else value = field === 'checkbox' ? false : (field === 'json' ? {} : '');
+                    }
 
                     // Node-RED-style link pickers: checkboxes/select
                     // populated from live peer nodes, not typed ids.
@@ -3323,9 +3340,26 @@ function initEditorApp() {
                         // sorts tabs (schema key order is alphabetical
                         // through the API, so order must be explicit).
                         codeTabLabel: prop.codeTab || null,
-                        codeTabOrder: prop.codeTabOrder || 0
+                        codeTabOrder: prop.codeTabOrder || 0,
+                        // Optional highlighting control for format:"code":
+                        // codeModeField names another schema field whose
+                        // selected value chooses the CodeMirror mode.
+                        codeModeField: prop.codeModeField || null,
+                        codeMode: prop.codeMode || null,
+                        codeModeOptions: null,
+                        codeModeTitle: ''
                     });
                     form[key] = value;
+                });
+                // Copy the referenced mode selector's options onto the code
+                // field so the selector can render inline with the editor
+                // while its standalone form row stays hidden.
+                fields.forEach(f => {
+                    if (f.field !== 'code' || !f.codeModeField) return;
+                    const modeField = fields.find(candidate => candidate.key === f.codeModeField);
+                    if (!modeField) return;
+                    f.codeModeOptions = modeField.options || [];
+                    f.codeModeTitle = modeField.title || modeField.key;
                 });
                 return { fields, form };
             },
@@ -3422,6 +3456,42 @@ function initEditorApp() {
              * On Message / On Stop). Fields after the first render no
              * label; inactive tabs collapse to nothing.
              */
+            isCodeModeControl(field) {
+                return this.editingNodeSchemaFields.some(candidate =>
+                    candidate.field === 'code' && candidate.codeModeField === field.key);
+            },
+            codeModeValue(field) {
+                if (!field) return 'javascript';
+                if (field.codeModeField) {
+                    return this.editingNodeForm[field.codeModeField] || 'text';
+                }
+                return field.codeMode || 'javascript';
+            },
+            codeMirrorModeFor(format) {
+                const modes = {
+                    handlebars: { name: 'handlebars', base: 'text/html' },
+                    html: 'htmlmixed',
+                    json: { name: 'javascript', json: true },
+                    javascript: 'javascript',
+                    css: 'css',
+                    markdown: 'markdown',
+                    php: 'php',
+                    python: 'python',
+                    sql: 'sql',
+                    yaml: 'yaml',
+                    text: 'null'
+                };
+                return modes[format] || 'null';
+            },
+            updateCodeEditorMode(field) {
+                if (!field) return;
+                const mode = this.codeMirrorModeFor(this.codeModeValue(field));
+                const cm = this.codeEditorInst[field.key];
+                if (cm) cm.setOption('mode', mode);
+                if (this.expandedCodeField && this.expandedCodeField.key === field.key && this.expandedCodeEditor) {
+                    this.expandedCodeEditor.setOption('mode', mode);
+                }
+            },
             isFirstCodeField(field) {
                 // The tab bar + label anchor on the first code field in
                 // ROW order (not tab order) so the bar always sits above
@@ -3451,6 +3521,65 @@ function initEditorApp() {
             codeEditorActive(key) {
                 return !!this.codeEditorOk[key];
             },
+            openExpandedCodeEditor(field) {
+                if (!field) return;
+                const inline = this.codeEditorInst[field.key];
+                if (inline) this.editingNodeForm[field.key] = inline.getValue();
+                this.expandedCodeField = field;
+                this.expandedCodeValue = this.editingNodeForm[field.key] || '';
+                const modalEl = this.$refs.expandedCodeModal;
+                if (!modalEl) return;
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                this.$nextTick(() => {
+                    const host = modalEl.querySelector('.expanded-code-editor-host');
+                    if (!host || typeof CodeMirror === 'undefined') {
+                        this.expandedCodeEditorOk = false;
+                        return;
+                    }
+                    const mode = this.codeMirrorModeFor(this.codeModeValue(field));
+                    try {
+                        if (!this.expandedCodeEditor) {
+                            this.expandedCodeEditor = CodeMirror(host, {
+                                value: this.expandedCodeValue,
+                                mode: mode,
+                                lineNumbers: true,
+                                indentUnit: 4,
+                                tabSize: 4,
+                                indentWithTabs: false
+                            });
+                            this.expandedCodeEditor.setSize('100%', '100%');
+                            this.expandedCodeEditor.on('change', () => {
+                                this.expandedCodeValue = this.expandedCodeEditor.getValue();
+                            });
+                        } else {
+                            this.expandedCodeEditor.setValue(this.expandedCodeValue);
+                            this.expandedCodeEditor.setOption('mode', mode);
+                        }
+                        this.expandedCodeEditorOk = true;
+                        this.expandedCodeEditor.refresh();
+                        this.expandedCodeEditor.focus();
+                    } catch (e) {
+                        this.expandedCodeEditorOk = false;
+                    }
+                });
+            },
+            applyExpandedCodeEditor() {
+                const field = this.expandedCodeField;
+                if (!field) return;
+                const value = this.expandedCodeEditor ? this.expandedCodeEditor.getValue() : this.expandedCodeValue;
+                this.editingNodeForm[field.key] = value;
+                const inline = this.codeEditorInst[field.key];
+                if (inline) inline.setValue(value);
+                this.hideExpandedCodeEditor();
+            },
+            cancelExpandedCodeEditor() {
+                this.hideExpandedCodeEditor();
+            },
+            hideExpandedCodeEditor() {
+                const modalEl = this.$refs.expandedCodeModal;
+                if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                this.expandedCodeField = null;
+            },
 
             /**
              * Create a CodeMirror per code-format field once the schema
@@ -3469,9 +3598,10 @@ function initEditorApp() {
                         const key = el.getAttribute('data-code-field');
                         if (!key || this.codeEditorInst[key]) return;
                         try {
+                            const field = this.editingNodeSchemaFields.find(candidate => candidate.key === key);
                             const cm = CodeMirror(el, {
                                 value: this.editingNodeForm[key] || '',
-                                mode: 'javascript',
+                                mode: this.codeMirrorModeFor(this.codeModeValue(field)),
                                 lineNumbers: true,
                                 indentUnit: 4,
                                 tabSize: 4,
@@ -3512,6 +3642,9 @@ function initEditorApp() {
                 this.codeEditorInst = {};
                 this.codeEditorOk = {};
                 this.codeActiveTab = '';
+                this.expandedCodeField = null;
+                this.expandedCodeValue = '';
+                this.expandedCodeEditorOk = false;
                 bootstrap.Modal.getOrCreateInstance(this.$refs.nodePropsModal).show();
 
                 // Try to fetch a JSON schema to drive a generated form;

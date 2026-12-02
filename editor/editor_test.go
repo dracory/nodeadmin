@@ -159,3 +159,37 @@ func TestEditorAppJS(t *testing.T) {
 		})
 	}
 }
+
+// TestEditorCodeEditorAssetsIncludeTemplateModes proves the vendored
+// offline bundle carries every language mode the template highlighting
+// selector exposes; browser behavior is covered by e2e.
+func TestEditorCodeEditorAssetsIncludeTemplateModes(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?controller=editor&action=codeeditorjs", nil)
+	rec := httptest.NewRecorder()
+	Editor(rec, req)
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/javascript") {
+		t.Fatalf("content-type = %q", ct)
+	}
+	js := rec.Body.String()
+	for _, mode := range []string{"clike", "xml", "css", "htmlmixed", "handlebars", "markdown", "python", "sql", "yaml", "php"} {
+		if !strings.Contains(js, `defineMode("`+mode+`"`) {
+			t.Fatalf("code editor bundle missing mode %q", mode)
+		}
+	}
+}
+
+// TestEditorPageIncludesExpandedCodeEditor guards the expanded editor
+// surface markup required by the template node's Node-RED-style editor.
+func TestEditorPageIncludesExpandedCodeEditor(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?controller=editor", nil)
+	rec := httptest.NewRecorder()
+	Editor(rec, req)
+
+	page := rec.Body.String()
+	for _, needle := range []string{"expandedCodeModal", "expanded-code-editor-host", "expanded-code-done"} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing %q", needle)
+		}
+	}
+}
