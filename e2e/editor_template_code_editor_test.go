@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -92,13 +94,14 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 		`(function(){ const vm = `+vm+`; return !!vm.expandedCodeEditor; })()`,
 		"expanded code editor to mount")
 
-	multiline := "first {{payload}}\n  second line\nunicode: café\n"
+	multiline := "\nfirst {{payload}}\n  second line  \nunicode: café\n" +
+		strings.Repeat("repeat {{payload}} café\n", 200)
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;
 		try {
 			vm.expandedCodeEditor.setValue(`+js(multiline)+`);
-			vm.editingNodeForm.editorFormat = 'yaml';
-			vm.updateCodeEditorMode(vm.expandedCodeField);
+			vm.expandedCodeModeValue = 'yaml';
+			vm.updateExpandedCodeEditorMode();
 			vm.applyExpandedCodeEditor();
 		} catch (e) { return 'expanded edit failed: ' + (e && e.stack || e); }
 		return '';
@@ -111,6 +114,45 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 			vm.codeEditorInst.template.getValue() === `+js(multiline)+` &&
 			vm.codeEditorInst.template.getOption('mode') === 'yaml';
 	})()`), "expanded edits and mode must return to the inline editor")
+
+	// Cancelling a second expanded edit must discard both text and the
+	// temporary highlighting choice made inside that dialog.
+	waitExpr(t, page,
+		`(function(){ return !document.getElementById('expandedCodeModal').classList.contains('show'); })()`,
+		"expanded code editor to close")
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		const field = vm.editingNodeSchemaFields.find(f => f.key === 'template');
+		vm.openExpandedCodeEditor(field);
+		return '';
+	})()`, &failure))
+	require.Empty(t, failure)
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`;
+			return !!vm.expandedCodeField && document.getElementById('expandedCodeModal').classList.contains('show'); })()`,
+		"expanded code editor to reopen")
+	time.Sleep(400 * time.Millisecond)
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		try {
+			vm.expandedCodeEditor.setValue('discard me');
+			vm.expandedCodeModeValue = 'sql';
+			vm.updateExpandedCodeEditorMode();
+			vm.cancelExpandedCodeEditor();
+		} catch (e) { return 'expanded cancel failed: ' + (e && e.stack || e); }
+		return '';
+	})()`, &failure))
+	require.Empty(t, failure)
+	waitExpr(t, page,
+		`(function(){ return !document.getElementById('expandedCodeModal').classList.contains('show'); })()`,
+		"cancelled expanded code editor to close")
+	require.True(t, evalBool(t, page, `(function(){
+		const vm = `+vm+`;
+		return vm.editingNodeForm.template === `+js(multiline)+` &&
+			vm.editingNodeForm.editorFormat === 'yaml' &&
+			vm.codeEditorInst.template.getValue() === `+js(multiline)+` &&
+			vm.codeEditorInst.template.getOption('mode') === 'yaml';
+	})()`), "cancel must discard expanded text and highlighting edits")
 
 	// Save through the real properties path — content and highlighting
 	// preference land on node.data while remaining editor-only metadata.
@@ -125,6 +167,9 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 		const data = vm.editor.getNodeFromId(`+js(fmt.Sprint(nodeID))+`).data;
 		return data.template === `+js(multiline)+` && data.editorFormat === 'yaml';
 	})()`), "saveNodeProperties must round-trip template and editorFormat into node.data")
+	waitExpr(t, page,
+		`(function(){ return !document.getElementById('nodePropsModal').classList.contains('show'); })()`,
+		"properties modal to close")
 
 	// Reopening adopts the stored highlighting preference.
 	require.NoError(t, eval(page, `(function(){
@@ -136,6 +181,71 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 	waitExpr(t, page,
 		`(function(){ const vm = `+vm+`; return vm.editingNodeForm.editorFormat === 'yaml' && !!vm.codeEditorInst.template; })()`,
 		"stored highlighting preference on reopen")
+
+	// With the bundle unavailable the bound textarea fallback remains
+	// editable and still round-trips through the ordinary save path.
+	var fallbackID any
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		window.__savedCodeMirror = window.CodeMirror;
+		window.CodeMirror = undefined;
+		const n = vm.addNode('template', 'template-fallback', 220, 220);
+		try { vm.openNodeProperties(n); } catch (e) { return 'fallback open: '+e.stack; }
+		return n;
+	})()`, &fallbackID))
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`;
+			const ta = document.querySelector('#nodePropsModal .code-editor-fallback');
+			return vm.editingNodeSchema && !vm.codeEditorInst.template && ta && ta.offsetParent !== null; })()`,
+		"textarea fallback to be visible")
+	fallbackText := "fallback first\n  fallback indented\n"
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		try {
+			const ta = document.querySelector('#nodePropsModal .code-editor-fallback');
+			ta.value = `+js(fallbackText)+`;
+			ta.dispatchEvent(new Event('input', { bubbles: true }));
+			vm.saveNodeProperties();
+			window.CodeMirror = window.__savedCodeMirror;
+			delete window.__savedCodeMirror;
+		} catch (e) { return 'fallback save failed: ' + (e && e.stack || e); }
+		return '';
+	})()`, &failure))
+	require.Empty(t, failure)
+	require.True(t, evalBool(t, page, `(function(){
+		const vm = `+vm+`;
+		return vm.editor.getNodeFromId(`+js(fmt.Sprint(fallbackID))+`).data.template === `+js(fallbackText)+`;
+	})()`), "textarea fallback must round-trip template text into node.data")
+	waitExpr(t, page,
+		`(function(){ return !document.getElementById('nodePropsModal').classList.contains('show'); })()`,
+		"fallback properties modal to close")
+
+	// Imported Node-RED template nodes carry their highlighting choice in
+	// format; without an editorFormat value the editor adopts it once
+	// without giving that interop key any new runtime meaning. This node
+	// also starts with an empty template, which must remain saveable so the
+	// runtime message-template override stays reachable.
+	var importedID any
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		const n = vm.addNode('template', 'template-imported', 300, 300, { format: 'html' });
+		try { vm.openNodeProperties(n); } catch (e) { return 'imported open: '+e.stack; }
+		return n;
+	})()`, &importedID))
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`; return vm.editingNodeForm.editorFormat === 'html' && !!vm.codeEditorInst.template; })()`,
+		"imported Node-RED highlighting preference to be adopted")
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		try { vm.saveNodeProperties(); } catch (e) { return 'imported save failed: ' + (e && e.stack || e); }
+		return '';
+	})()`, &failure))
+	require.Empty(t, failure)
+	require.True(t, evalBool(t, page, `(function(){
+		const vm = `+vm+`;
+		const data = vm.editor.getNodeFromId(`+js(fmt.Sprint(importedID))+`).data;
+		return data.template === '' && data.editorFormat === 'html';
+	})()`), "empty template and adopted highlighting preference must save")
 
 	if errs := w.errors(); len(errs) > 0 {
 		t.Fatalf("console errors on editor: %v", errs)

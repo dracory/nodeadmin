@@ -31,6 +31,14 @@ var codeMirrorJS string
 //go:embed vendor/javascript.min.js
 var codeMirrorJSMode string
 
+// Mode support addons required by the handlebars highlighter.
+//
+//go:embed vendor/addons/simple.js
+var codeMirrorSimpleAddon string
+
+//go:embed vendor/addons/multiplex.js
+var codeMirrorMultiplexAddon string
+
 // Mode files are concatenated in dependency order: clike before php,
 // xml/css before htmlmixed, and htmlmixed before handlebars/php.
 //
@@ -122,6 +130,8 @@ func (s *Section) Editor(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(strings.Join([]string{
 			codeMirrorJS,
 			codeMirrorJSMode,
+			codeMirrorSimpleAddon,
+			codeMirrorMultiplexAddon,
 			codeMirrorClikeMode,
 			codeMirrorXMLMode,
 			codeMirrorCSSMode,

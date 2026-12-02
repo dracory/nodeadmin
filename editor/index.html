@@ -1536,6 +1536,7 @@
                             </div>
                             <input v-else-if="field.field === 'number'" type="number" class="form-control"
                                    v-model="editingNodeForm[field.key]"
+                                   :step="field.step || undefined"
                                    :class="{ 'is-invalid': editingNodeFormErrors[field.key] }">
                             <!-- format:"code" — vendored CodeMirror with a
                                  Node-RED-style tab scaffold: every code field
@@ -1646,8 +1647,8 @@
                         <label class="small text-muted">{{ expandedCodeField.codeModeTitle || 'Highlighting' }}:</label>
                         <select class="form-select form-select-sm expanded-code-mode-select"
                                 style="width: auto;"
-                                v-model="editingNodeForm[expandedCodeField.codeModeField]"
-                                @change="updateCodeEditorMode(expandedCodeField)">
+                                v-model="expandedCodeModeValue"
+                                @change="updateExpandedCodeEditorMode">
                             <option v-for="opt in expandedCodeField.codeModeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                         </select>
                     </div>

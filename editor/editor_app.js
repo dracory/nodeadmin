@@ -97,6 +97,7 @@ function initEditorApp() {
                 // modal is open, and the larger CodeMirror instance.
                 expandedCodeField: null,
                 expandedCodeValue: '',
+                expandedCodeModeValue: '',
                 expandedCodeEditor: null,
                 expandedCodeEditorOk: false,
                 nodeTypeSearch: '',
@@ -3262,7 +3263,7 @@ function initEditorApp() {
                 const props = schema.properties || {};
                 const fields = [];
                 const form = {};
-                Object.keys(props).forEach(key => {
+                Object.keys(props).forEach((key, schemaIndex) => {
                     const prop = props[key] || {};
                     let field = this.schemaFieldType(prop);
                     let options = this.schemaOptions(prop);
@@ -3333,7 +3334,19 @@ function initEditorApp() {
                         // {otherKey: expectedValue, ...} — the field is
                         // shown only when every listed form value equals
                         // its expected value (e.g. {backend: 'dir'}).
+                        // Array expectations mean any-of; hideIf inverts
+                        // the same match for mutually exclusive modes.
                         showIf: prop.showIf || prop['visible-when'] || null,
+                        hideIf: prop.hideIf || null,
+                        // Explicit form ordering. Schemas arrive through
+                        // JSON object key ordering (alphabetical when
+                        // produced by Go maps), so visual order must be
+                        // data rather than declaration order.
+                        order: prop.order !== undefined ? Number(prop.order) : null,
+                        schemaIndex,
+                        // Number input step — "any" permits decimal
+                        // bounds; absent keeps the browser default.
+                        step: prop.step || null,
                         // format:"code" tab metadata — codeTab overrides
                         // the title for the tab strip (Node-RED "On
                         // Message" style short names); codeTabOrder
@@ -3350,6 +3363,16 @@ function initEditorApp() {
                         codeModeTitle: ''
                     });
                     form[key] = value;
+                });
+                // Explicitly ordered fields sort first by their numeric
+                // order; unordered fields keep their schema order after
+                // them. This is stable and backwards-compatible for
+                // schemas that carry no order metadata at all.
+                fields.sort((a, b) => {
+                    const ao = a.order === null || Number.isNaN(a.order) ? 1000000 : a.order;
+                    const bo = b.order === null || Number.isNaN(b.order) ? 1000000 : b.order;
+                    if (ao !== bo) return ao - bo;
+                    return a.schemaIndex - b.schemaIndex;
                 });
                 // Copy the referenced mode selector's options onto the code
                 // field so the selector can render inline with the editor
@@ -3444,10 +3467,23 @@ function initEditorApp() {
                 };
             },
 
+            visibilityClauseMatches(clause) {
+                if (!clause) return true;
+                return Object.keys(clause).every(k => {
+                    const expected = clause[k];
+                    const actual = this.editingNodeForm[k];
+                    if (Array.isArray(expected)) {
+                        return expected.map(String).indexOf(String(actual)) !== -1;
+                    }
+                    return String(actual) === String(expected);
+                });
+            },
+
             schemaFieldVisible(field) {
-                if (!field || !field.showIf) return true;
-                return Object.keys(field.showIf).every(k =>
-                    String(this.editingNodeForm[k]) === String(field.showIf[k]));
+                if (!field) return true;
+                if (field.showIf && !this.visibilityClauseMatches(field.showIf)) return false;
+                if (field.hideIf && this.visibilityClauseMatches(field.hideIf)) return false;
+                return true;
             },
 
             /**
@@ -3527,6 +3563,7 @@ function initEditorApp() {
                 if (inline) this.editingNodeForm[field.key] = inline.getValue();
                 this.expandedCodeField = field;
                 this.expandedCodeValue = this.editingNodeForm[field.key] || '';
+                this.expandedCodeModeValue = this.codeModeValue(field);
                 const modalEl = this.$refs.expandedCodeModal;
                 if (!modalEl) return;
                 bootstrap.Modal.getOrCreateInstance(modalEl).show();
@@ -3536,7 +3573,7 @@ function initEditorApp() {
                         this.expandedCodeEditorOk = false;
                         return;
                     }
-                    const mode = this.codeMirrorModeFor(this.codeModeValue(field));
+                    const mode = this.codeMirrorModeFor(this.expandedCodeModeValue);
                     try {
                         if (!this.expandedCodeEditor) {
                             this.expandedCodeEditor = CodeMirror(host, {
@@ -3563,13 +3600,23 @@ function initEditorApp() {
                     }
                 });
             },
+            updateExpandedCodeEditorMode() {
+                if (!this.expandedCodeEditor) return;
+                this.expandedCodeEditor.setOption('mode', this.codeMirrorModeFor(this.expandedCodeModeValue));
+            },
             applyExpandedCodeEditor() {
                 const field = this.expandedCodeField;
                 if (!field) return;
                 const value = this.expandedCodeEditor ? this.expandedCodeEditor.getValue() : this.expandedCodeValue;
                 this.editingNodeForm[field.key] = value;
+                if (field.codeModeField) {
+                    this.editingNodeForm[field.codeModeField] = this.expandedCodeModeValue;
+                }
                 const inline = this.codeEditorInst[field.key];
-                if (inline) inline.setValue(value);
+                if (inline) {
+                    inline.setValue(value);
+                    this.updateCodeEditorMode(field);
+                }
                 this.hideExpandedCodeEditor();
             },
             cancelExpandedCodeEditor() {
@@ -3644,6 +3691,7 @@ function initEditorApp() {
                 this.codeActiveTab = '';
                 this.expandedCodeField = null;
                 this.expandedCodeValue = '';
+                this.expandedCodeModeValue = '';
                 this.expandedCodeEditorOk = false;
                 bootstrap.Modal.getOrCreateInstance(this.$refs.nodePropsModal).show();
 

@@ -172,6 +172,11 @@ func TestEditorCodeEditorAssetsIncludeTemplateModes(t *testing.T) {
 		t.Fatalf("content-type = %q", ct)
 	}
 	js := rec.Body.String()
+	for _, addon := range []string{"defineSimpleMode", "multiplexingMode"} {
+		if !strings.Contains(js, addon) {
+			t.Fatalf("code editor bundle missing %s support", addon)
+		}
+	}
 	for _, mode := range []string{"clike", "xml", "css", "htmlmixed", "handlebars", "markdown", "python", "sql", "yaml", "php"} {
 		if !strings.Contains(js, `defineMode("`+mode+`"`) {
 			t.Fatalf("code editor bundle missing mode %q", mode)
