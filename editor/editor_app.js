@@ -3213,6 +3213,19 @@ function initEditorApp() {
             },
 
             /**
+             * Canonicalize legacy Node-RED typed-input abbreviations for
+             * editor display. Runtime data created by this system uses the
+             * full words; imported or previously saved rows may still carry str/num.
+             */
+            canonicalValueType(value) {
+                const aliases = {
+                    str: 'string', num: 'number', bool: 'boolean', msg: 'message',
+                    env: 'environment', bin: 'binary', re: 'regex'
+                };
+                return aliases[value] || value;
+            },
+
+            /**
              * Normalize one sub-property of an array item into a row
              * field {key,title,field,options,typeField,types,default,
              * defaultType} — the pieces an "items" row editor needs.
@@ -3227,10 +3240,10 @@ function initEditorApp() {
                     field: this.schemaFieldType(sub),
                     options: this.schemaOptions(sub || {}),
                     typeField: (sub && sub.typeField) || null,
-                    types: (sub && sub.typedInputTypes) || ['msg', 'str', 'num', 'bool', 'json'],
+                    types: (sub && sub.typedInputTypes) || ['message', 'string', 'number', 'boolean', 'json'],
                     default: sub && sub.default,
                     defaultType: (sub && sub.defaultType)
-                        || (sub && sub.typedInputTypes && sub.typedInputTypes[0]) || 'str',
+                        || (sub && sub.typedInputTypes && sub.typedInputTypes[0]) || 'string',
                     // Per-row visibility: {key: rowKey, in: [values]} —
                     // showWhen shows the sub-field only when the row's
                     // key value is in the list, hideWhen hides it then
@@ -3272,14 +3285,26 @@ function initEditorApp() {
                     if (nodeData && nodeData[key] !== undefined) {
                         value = nodeData[key];
                     } else {
-                        // fallbackKey lets an editor-only preference adopt
-                        // a legacy/interop key's value without making that
-                        // key part of this schema field's runtime meaning.
+                        // fallbackKey adopts a legacy/interop key's value.
+                        // fallbackValueMap narrows that to explicit translations —
+                        // overlapping foreign values then fall through to the
+                        // schema default instead of being adopted accidentally.
                         const fallback = prop.fallbackKey && nodeData ? nodeData[prop.fallbackKey] : undefined;
-                        const fallbackOk = fallback !== undefined && (!options || options.some(o => o.value === fallback));
-                        if (fallbackOk) value = fallback;
+                        let fallbackValue = fallback;
+                        if (prop.fallbackValueMap) {
+                            fallbackValue = Object.prototype.hasOwnProperty.call(prop.fallbackValueMap, fallback)
+                                ? prop.fallbackValueMap[fallback] : undefined;
+                        }
+                        const fallbackOk = fallbackValue !== undefined && (!options || options.some(o => o.value === fallbackValue));
+                        if (fallbackOk) value = fallbackValue;
                         else if (prop.default !== undefined) value = prop.default;
                         else value = field === 'checkbox' ? false : (field === 'json' ? {} : '');
+                    }
+
+                    if (options && value !== undefined) {
+                        const canonical = this.canonicalValueType(value);
+                        const hasValue = v => options.some(o => o.value === v);
+                        if (!hasValue(value) && hasValue(canonical)) value = canonical;
                     }
 
                     // Node-RED-style link pickers: checkboxes/select
@@ -3312,6 +3337,9 @@ function initEditorApp() {
                             itemFields.forEach(sf => {
                                 if (sf.typeField && row[sf.typeField] === undefined) {
                                     row[sf.typeField] = sf.defaultType;
+                                } else if (sf.typeField && sf.types.indexOf(row[sf.typeField]) === -1) {
+                                    const canonical = this.canonicalValueType(row[sf.typeField]);
+                                    if (sf.types.indexOf(canonical) !== -1) row[sf.typeField] = canonical;
                                 }
                             });
                         });

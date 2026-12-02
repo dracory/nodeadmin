@@ -31,6 +31,7 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 	page, w := mustPage(t, browser, srv.browserURL("/?controller=editor&workflow="+id))
 	waitVueApp(t, page)
 	vm := `document.getElementById('app').__vue_app__._instance.proxy`
+	propsModalSettled := `(function(){ const m = document.getElementById('nodePropsModal'); const inst = m && bootstrap.Modal.getInstance(m); return m && m.classList.contains('show') && inst && !inst._isTransitioning; })()`
 
 	waitExpr(t, page,
 		`(function(){ const vm = `+vm+`; return vm.selectedWorkflow && String(vm.selectedWorkflow.id) === `+js(id)+`; })()`,
@@ -168,7 +169,7 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 		return data.template === `+js(multiline)+` && data.editorFormat === 'yaml';
 	})()`), "saveNodeProperties must round-trip template and editorFormat into node.data")
 	waitExpr(t, page,
-		`(function(){ return !document.getElementById('nodePropsModal').classList.contains('show'); })()`,
+		`(function(){ const m = document.getElementById('nodePropsModal'); return m && !m.classList.contains('show') && getComputedStyle(m).display === 'none' && !document.querySelector('.modal-backdrop'); })()`,
 		"properties modal to close")
 
 	// Reopening adopts the stored highlighting preference.
@@ -181,6 +182,15 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 	waitExpr(t, page,
 		`(function(){ const vm = `+vm+`; return vm.editingNodeForm.editorFormat === 'yaml' && !!vm.codeEditorInst.template; })()`,
 		"stored highlighting preference on reopen")
+	waitExpr(t, page, propsModalSettled, "reopened properties modal to finish opening")
+	require.NoError(t, eval(page, `(function(){
+		bootstrap.Modal.getOrCreateInstance(document.getElementById('nodePropsModal')).hide();
+		return '';
+	})()`, &failure))
+	require.Empty(t, failure)
+	waitExpr(t, page,
+		`(function(){ const m = document.getElementById('nodePropsModal'); return m && !m.classList.contains('show') && getComputedStyle(m).display === 'none' && !document.querySelector('.modal-backdrop'); })()`,
+		"reopened properties modal to close")
 
 	// With the bundle unavailable the bound textarea fallback remains
 	// editable and still round-trips through the ordinary save path.
@@ -198,6 +208,7 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 			const ta = document.querySelector('#nodePropsModal .code-editor-fallback');
 			return vm.editingNodeSchema && !vm.codeEditorInst.template && ta && ta.offsetParent !== null; })()`,
 		"textarea fallback to be visible")
+	waitExpr(t, page, propsModalSettled, "fallback properties modal to finish opening")
 	fallbackText := "fallback first\n  fallback indented\n"
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;
@@ -217,7 +228,7 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 		return vm.editor.getNodeFromId(`+js(fmt.Sprint(fallbackID))+`).data.template === `+js(fallbackText)+`;
 	})()`), "textarea fallback must round-trip template text into node.data")
 	waitExpr(t, page,
-		`(function(){ return !document.getElementById('nodePropsModal').classList.contains('show'); })()`,
+		`(function(){ const m = document.getElementById('nodePropsModal'); return m && !m.classList.contains('show') && getComputedStyle(m).display === 'none' && !document.querySelector('.modal-backdrop'); })()`,
 		"fallback properties modal to close")
 
 	// Imported Node-RED template nodes carry their highlighting choice in
@@ -235,6 +246,7 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 	waitExpr(t, page,
 		`(function(){ const vm = `+vm+`; return vm.editingNodeForm.editorFormat === 'html' && !!vm.codeEditorInst.template; })()`,
 		"imported Node-RED highlighting preference to be adopted")
+	waitExpr(t, page, propsModalSettled, "imported properties modal to finish opening")
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;
 		try { vm.saveNodeProperties(); } catch (e) { return 'imported save failed: ' + (e && e.stack || e); }
@@ -246,6 +258,49 @@ func TestEditorTemplateCodeEditor(t *testing.T) {
 		const data = vm.editor.getNodeFromId(`+js(fmt.Sprint(importedID))+`).data;
 		return data.template === '' && data.editorFormat === 'html';
 	})()`), "empty template and adopted highlighting preference must save")
+	waitExpr(t, page,
+		`(function(){ const m = document.getElementById('nodePropsModal'); return m && !m.classList.contains('show') && getComputedStyle(m).display === 'none' && !document.querySelector('.modal-backdrop'); })()`,
+		"imported properties modal to close")
+
+	// Legacy pre-mustache nodes carry format=json/text without explicit
+	// syntax/output. Opening and saving must migrate those effective
+	// semantics explicitly instead of materializing the mustache/str
+	// defaults and changing execution.
+	saveLegacy := func(format, wantOutput string) {
+		var legacyID any
+		require.NoError(t, eval(page, `(function(){
+			const vm = `+vm+`;
+			const n = vm.addNode('template', 'template-legacy-'+`+js(format)+`, 380, 380, {
+				format: `+js(format)+`,
+				template: '{"echo":"{{.name}}"}'
+			});
+			try { vm.openNodeProperties(n); } catch (e) { return 'legacy open: '+e.stack; }
+			return n;
+		})()`, &legacyID))
+		waitExpr(t, page,
+			`(function(){ const vm = `+vm+`;
+				return vm.editingNodeSchema && vm.editingNodeForm.syntax === 'gotemplate' &&
+					vm.editingNodeForm.output === `+js(wantOutput)+`; })()`,
+			"legacy "+format+" effective syntax/output to be adopted")
+		waitExpr(t, page, propsModalSettled, "legacy "+format+" properties modal to finish opening")
+		require.NoError(t, eval(page, `(function(){
+			const vm = `+vm+`;
+			try { vm.saveNodeProperties(); } catch (e) { return 'legacy save failed: ' + (e && e.stack || e); }
+			return '';
+		})()`, &failure))
+		require.Empty(t, failure)
+		require.True(t, evalBool(t, page, `(function(){
+			const vm = `+vm+`;
+			const data = vm.editor.getNodeFromId(`+js(fmt.Sprint(legacyID))+`).data;
+			return data.format === `+js(format)+` && data.syntax === 'gotemplate' &&
+				data.output === `+js(wantOutput)+` && data.template === '{"echo":"{{.name}}"}';
+		})()`), "legacy "+format+" save must preserve effective runtime semantics")
+		waitExpr(t, page,
+			`(function(){ const m = document.getElementById('nodePropsModal'); return m && !m.classList.contains('show') && getComputedStyle(m).display === 'none' && !document.querySelector('.modal-backdrop'); })()`,
+			"legacy "+format+" properties modal to close")
+	}
+	saveLegacy("json", "json")
+	saveLegacy("text", "str")
 
 	if errs := w.errors(); len(errs) > 0 {
 		t.Fatalf("console errors on editor: %v", errs)

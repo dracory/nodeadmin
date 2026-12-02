@@ -32,13 +32,17 @@ func TestEditorInjectSchemaForm(t *testing.T) {
 
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;
-		const nodeId = vm.addNode('inject', 'inject', 140, 140);
+		const nodeId = vm.addNode('inject', 'inject', 140, 140, { payloadType: 'num', payload: '3' });
 		vm.openNodeProperties(nodeId);
 		return true;
 	})()`, new(bool)))
 	waitExpr(t, page,
 		`(function(){ const vm = `+vm+`; return vm.editingNodeSchema && vm.editingNodeSchemaFields.some(f => f.key === 'payloadType'); })()`,
 		"inject schema form fields")
+
+	var initialPayloadType string
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`; return vm.editingNodeForm.payloadType; })()`, &initialPayloadType))
+	require.Equal(t, "number", initialPayloadType, "legacy num should canonicalize to number in the editor")
 
 	var order []string
 	require.NoError(t, eval(page, `(function(){
