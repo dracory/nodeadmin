@@ -55,3 +55,31 @@ NODEADMIN_E2E_BROWSER="/mnt/c/Program Files (x86)/Microsoft/Edge/Application/mse
 NODEADMIN_E2E_WINDOWS_TMP=/mnt/c/Temp \
 go test -v -tags e2e ./e2e/
 ```
+
+## Linux Playwright headless shell without system browser libraries
+
+A Playwright-downloaded Linux headless shell also works. On a minimal
+WSL image it may fail because NSPR/NSS/ALSA are absent system-wide. Those
+libraries can be downloaded and extracted locally without sudo:
+
+```bash
+mkdir -p /tmp/nodeadmin-e2e-libs/root
+cd /tmp/nodeadmin-e2e-libs
+apt download libnspr4 libnss3 libasound2t64
+for pkg in ./*.deb; do dpkg-deb -x "$pkg" root; done
+```
+
+Then point the loader at the extracted library directory and the test at
+the headless-shell binary. This exact command was verified on Ubuntu
+24.04 WSL with Playwright chromium_headless_shell-1248:
+
+```bash
+cd <nodeadmin repo>
+LD_LIBRARY_PATH=/tmp/nodeadmin-e2e-libs/root/usr/lib/x86_64-linux-gnu \
+NODEADMIN_E2E_BROWSER="$HOME/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell" \
+go test -v -tags e2e ./e2e/ -run '^TestEditorInjectSchemaForm$' -count=1
+```
+
+If the Playwright cache uses a different chromium revision, substitute
+that directory name. The same `LD_LIBRARY_PATH` prefix works for the
+full-suite command.
