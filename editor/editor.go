@@ -25,54 +25,54 @@ var editorAppJS string
 // or runtime network dependency. If the script fails to parse or load
 // the dialog falls back to a plain textarea.
 //
-//go:embed vendor/codemirror.min.js
+//go:embed codemirror/codemirror.min.js
 var codeMirrorJS string
 
-//go:embed vendor/javascript.min.js
+//go:embed codemirror/javascript.min.js
 var codeMirrorJSMode string
 
 // Mode support addons required by the handlebars highlighter.
 //
-//go:embed vendor/addons/simple.js
+//go:embed codemirror/addons/simple.js
 var codeMirrorSimpleAddon string
 
-//go:embed vendor/addons/multiplex.js
+//go:embed codemirror/addons/multiplex.js
 var codeMirrorMultiplexAddon string
 
 // Mode files are concatenated in dependency order: clike before php,
 // xml/css before htmlmixed, and htmlmixed before handlebars/php.
 //
-//go:embed vendor/modes/clike.js
+//go:embed codemirror/modes/clike.js
 var codeMirrorClikeMode string
 
-//go:embed vendor/modes/xml.js
+//go:embed codemirror/modes/xml.js
 var codeMirrorXMLMode string
 
-//go:embed vendor/modes/css.js
+//go:embed codemirror/modes/css.js
 var codeMirrorCSSMode string
 
-//go:embed vendor/modes/htmlmixed.js
+//go:embed codemirror/modes/htmlmixed.js
 var codeMirrorHTMLMixedMode string
 
-//go:embed vendor/modes/handlebars.js
+//go:embed codemirror/modes/handlebars.js
 var codeMirrorHandlebarsMode string
 
-//go:embed vendor/modes/markdown.js
+//go:embed codemirror/modes/markdown.js
 var codeMirrorMarkdownMode string
 
-//go:embed vendor/modes/python.js
+//go:embed codemirror/modes/python.js
 var codeMirrorPythonMode string
 
-//go:embed vendor/modes/sql.js
+//go:embed codemirror/modes/sql.js
 var codeMirrorSQLMode string
 
-//go:embed vendor/modes/yaml.js
+//go:embed codemirror/modes/yaml.js
 var codeMirrorYAMLMode string
 
-//go:embed vendor/modes/php.js
+//go:embed codemirror/modes/php.js
 var codeMirrorPHPMode string
 
-//go:embed vendor/codemirror.min.css
+//go:embed codemirror/codemirror.min.css
 var codeMirrorCSS string
 
 // Section serves the workflow editor. Unlike the other sections it
