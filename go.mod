@@ -10,8 +10,8 @@ require (
 	github.com/dracory/entitystore v1.26.1
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.64.0
-	github.com/dracory/nodebase v0.18.2
-	github.com/dracory/noderun v0.18.0
+	github.com/dracory/nodebase v0.19.0
+	github.com/dracory/noderun v0.19.0
 	github.com/dracory/nodestore v0.18.0
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.64.0
@@ -56,7 +56,7 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/jlaffaye/ftp v0.2.4 // indirect
-	github.com/kentonium3/rrule-go v1.10.0 // indirect
+	github.com/kentonium3/rrule-go v1.11.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.2.0 // indirect
