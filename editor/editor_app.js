@@ -1406,15 +1406,25 @@ function initEditorApp() {
                             this.backendToDrawflow[String(node.id)] = String(drawflowId);
                             this.setNodeDisabledDom(drawflowId, this.isNodeDisabledData(node.data));
                         });
-                        // Edges only apply when both endpoints live in this child flow
+                        // Edges only apply when both endpoints live in this child flow.
+                        // Each connection attempt is isolated: a single edge whose
+                        // port keys do not match the rendered node (e.g. a legacy
+                        // import referencing output_2 on a single-output node) must
+                        // be skipped with a warning, never abort the whole render —
+                        // an uncaught throw here leaves every later child flow empty.
                         (workflow.edges || []).forEach(edge => {
                             if (idMap[edge.source] === undefined || idMap[edge.target] === undefined) return;
-                            this.editor.addConnection(
-                                idMap[edge.source],
-                                idMap[edge.target],
-                                edge.sourceKey || 'output_1',
-                                edge.targetKey || 'input_1'
-                            );
+                            try {
+                                this.editor.addConnection(
+                                    idMap[edge.source],
+                                    idMap[edge.target],
+                                    edge.sourceKey || 'output_1',
+                                    edge.targetKey || 'input_1'
+                                );
+                            } catch (err) {
+                                console.warn('renderFlow: skipped edge ' + edge.source + ' -> ' + edge.target +
+                                    ' (' + (edge.sourceKey || 'output_1') + '): ' + (err && err.message));
+                            }
                         });
                     });
                     this.editor.changeModule(this.flowTabs[0].childFlow);
@@ -2022,13 +2032,32 @@ function initEditorApp() {
                 const data = (node && node.data) || {};
                 if (typeId === 'switch') return this.switchOutputCount(data);
                 if (typeId === 'checkpoint') return this.checkpointOutputCount(data);
-                // delay: outputs:2 adds the burst port for dropped
-                // rate-limiter messages (numeric config, not labels).
-                if (typeId === 'delay') return Number(data.outputs) === 2 ? 2 : 1;
+                // function/delay-style nodes: ports come from a numeric
+                // config field (see numericOutputCount).
+                const numeric = this.numericOutputCount(typeId, data);
+                if (numeric !== null) return numeric;
                 if (this.supportsErrorCatch(typeId)) {
                     const type = this.findType(typeId) || { id: typeId, outputs: 1 };
                     return this.errorCatchOutputCount(type, data);
                 }
+                return null;
+            },
+
+            /**
+             * Output-port count for node types whose ports are a numeric
+             * config field rather than a label array (function: Node-RED
+             * multi-output fan-out via return [a, b]; delay: the
+             * rate-limiter burst port). Returns null for fixed-port
+             * types. The numeric config is engine config and must
+             * survive the save/load round-trip untouched — it is never
+             * rewritten into a labels array.
+             */
+            numericOutputCount(typeId, data) {
+                if (typeId === 'function') {
+                    const n = Number(data && data.outputs);
+                    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+                }
+                if (typeId === 'delay') return Number(data && data.outputs) === 2 ? 2 : 1;
                 return null;
             },
 
@@ -2103,12 +2132,17 @@ function initEditorApp() {
                 const outputCount = isSwitch ? this.switchOutputCount(nodeData)
                     : isCheckpoint ? this.checkpointOutputCount(nodeData)
                     : hasErrorCatch ? this.errorCatchOutputCount(type, nodeData)
+                    : this.numericOutputCount(type.id, nodeData) !== null ? this.numericOutputCount(type.id, nodeData)
                     : type.outputs;
                 // Persist default per-output labels for multi-output nodes so
-                // they survive export/import through node.data
+                // they survive export/import through node.data. Numeric-count
+                // types (function, delay) are exempt: their outputs field is
+                // engine config (a count), never a labels array — rewriting
+                // it would break the engine's node configuration.
                 if (hasErrorCatch && !isSwitch && !isCheckpoint) {
                     nodeData.outputs = this.errorCatchOutputLabels(type, nodeData);
-                } else if (outputCount > 1 && !Array.isArray(nodeData.outputs)) {
+                } else if (outputCount > 1 && !Array.isArray(nodeData.outputs) &&
+                        this.numericOutputCount(type.id, nodeData) === null) {
                     nodeData.outputs = isSwitch
                         ? this.switchOutputLabels(nodeData)
                         : isCheckpoint
