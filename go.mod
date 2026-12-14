@@ -10,7 +10,7 @@ require (
 	github.com/dracory/entitystore v1.26.1
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.64.0
-	github.com/dracory/nodebase v0.20.3
+	github.com/dracory/nodebase v0.20.4
 	github.com/dracory/noderun v0.20.3
 	github.com/dracory/nodestore v0.20.1
 	github.com/stretchr/testify v1.12.1
@@ -31,7 +31,7 @@ require (
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/coder/websocket v1.8.16 // indirect
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
-	github.com/dop251/goja v0.0.0-20261212152308-d06156346660 // indirect
+	github.com/dop251/goja v0.0.0-20261213222414-9017140e7b25 // indirect
 	github.com/dracory/dataobject v1.8.1 // indirect
 	github.com/dracory/llm v1.10.0 // indirect
 	github.com/dromara/carbon/v2 v2.7.2 // indirect
@@ -49,7 +49,7 @@ require (
 	github.com/gobwas/ws v1.4.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/pprof v0.0.0-20261211224611-a146631e369a // indirect
+	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
