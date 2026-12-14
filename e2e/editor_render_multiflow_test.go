@@ -69,7 +69,7 @@ func TestEditorRenderMultiChildFlowImport(t *testing.T) {
 	// module switch settles asynchronously; wait until the Second
 	// child flow materializes in Drawflow at all.
 	waitExpr(t, page,
-		`(function(){ const vm = `+vm+`; const df = vm.editor.drawflow.drawflow; return df['First'] && df['Second']; })()`,
+		`(function(){ const vm = `+vm+`; const df = vm.editor.drawflow.drawflow; return !!(df['First'] && df['Second']); })()`,
 		"both child flows to materialize")
 
 	var result map[string]any
