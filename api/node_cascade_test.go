@@ -51,7 +51,7 @@ func TestNodeDeleteCascade(t *testing.T) {
 func TestWorkflowDeleteRefusedWhileDeployed(t *testing.T) {
 	store := newTestStore(t)
 	wf := nodestore.NewWorkflow("wf-deployed").SetID("wf-deployed").SetDeployed(true)
-	if err := store.WorkflowCreate(nil, wf); err != nil {
+	if err := store.WorkflowCreate(context.Background(), wf); err != nil {
 		t.Fatalf("seed workflow: %v", err)
 	}
 	handler := New(store, newFakeEngine())
@@ -60,7 +60,7 @@ func TestWorkflowDeleteRefusedWhileDeployed(t *testing.T) {
 	if env["status"] != "error" {
 		t.Fatalf("deployed delete must error: %v", env)
 	}
-	if found, err := store.WorkflowFindByID(nil, "wf-deployed"); err != nil || found == nil {
+	if found, err := store.WorkflowFindByID(context.Background(), "wf-deployed"); err != nil || found == nil {
 		t.Fatalf("deployed workflow was deleted")
 	}
 }
@@ -70,7 +70,7 @@ func TestWorkflowDeleteRefusedWhileDeployed(t *testing.T) {
 func TestWorkflowDeleteStoppedSucceeds(t *testing.T) {
 	store := newTestStore(t)
 	wf := nodestore.NewWorkflow("wf-stopped").SetID("wf-stopped")
-	if err := store.WorkflowCreate(nil, wf); err != nil {
+	if err := store.WorkflowCreate(context.Background(), wf); err != nil {
 		t.Fatalf("seed workflow: %v", err)
 	}
 	handler := New(store, newFakeEngine())
