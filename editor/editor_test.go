@@ -214,7 +214,8 @@ func TestEditorComponentPortParity(t *testing.T) {
 		"v-model=\"editingNodePortLabel\"",
 		// JSON fallback and info panel are excluded for port markers
 		`v-else-if="!editingIsComponentPort"`,
-		"component-port",
+		// card/port rendering lives in floweditor's nodecard bundle
+		"drawflow-nodecard.min.js",
 	} {
 		if !strings.Contains(page, needle) {
 			t.Fatalf("editor page missing port parity markup %q", needle)
@@ -231,7 +232,7 @@ func TestEditorComponentPortParity(t *testing.T) {
 		"outputLabels",
 		"portLabelAt",
 		"componentDefExtras",
-		"component-port",
+		"DrawflowNodeCard.portHTML",
 	} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("editor app script missing port parity logic %q", needle)
@@ -253,8 +254,8 @@ func TestEditorNodeAppearance(t *testing.T) {
 		"nodeShowLabelCheck",
 		"icon-picker-grid",
 		"filteredIconChoices",
-		"label-hidden",
-		"node-icon",
+		// label/icon card styles live in floweditor's nodecard bundle
+		"drawflow-nodecard.min.js",
 	} {
 		if !strings.Contains(page, needle) {
 			t.Fatalf("editor page missing appearance markup %q", needle)
@@ -270,7 +271,7 @@ func TestEditorNodeAppearance(t *testing.T) {
 		"normalizeIconName",
 		"ICON_CHOICES",
 		"data.l = false",
-		"label-hidden",
+		"DrawflowNodeCard.refreshCard",
 		"nodeCardHtml",
 	} {
 		if !strings.Contains(js, needle) {
@@ -290,7 +291,7 @@ func TestEditorNodeCardDeclutter(t *testing.T) {
 	if strings.Contains(js, "Type: ${") {
 		t.Fatalf("node card still renders the type row")
 	}
-	for _, needle := range []string{"childFlow: 1", "childFlowName: 1", "portIndex: 1", "node-unknown-badge"} {
+	for _, needle := range []string{"childFlow: 1", "childFlowName: 1", "portIndex: 1", "DrawflowNodeCard.cardHTML"} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("editor app script missing declutter logic %q", needle)
 		}
@@ -304,7 +305,7 @@ func TestEditorMinimapToggle(t *testing.T) {
 	pageRec := httptest.NewRecorder()
 	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
 	page := pageRec.Body.String()
-	for _, needle := range []string{"toggleMinimap", "showMinimap && minimapNodes.length"} {
+	for _, needle := range []string{"toggleMinimap", "drawflow-minimap.min.js"} {
 		if !strings.Contains(page, needle) {
 			t.Fatalf("editor page missing minimap toggle markup %q", needle)
 		}
@@ -313,7 +314,7 @@ func TestEditorMinimapToggle(t *testing.T) {
 	jsRec := httptest.NewRecorder()
 	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
 	js := jsRec.Body.String()
-	for _, needle := range []string{"showMinimap", "toggleMinimap", "nodeadmin.showMinimap"} {
+	for _, needle := range []string{"showMinimap", "toggleMinimap", "nodeadmin.showMinimap", "new DrawflowMinimap"} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("editor app script missing minimap toggle logic %q", needle)
 		}

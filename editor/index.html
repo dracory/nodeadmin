@@ -19,7 +19,7 @@
     <script src="https://cdn.jsdelivr.net/gh/lesichkovm/bootlegance@v0.15.0/bootlegance.min.js"
             data-bootlegance data-default-theme="bootstrap"></script>
     <!-- Drawflow CSS -->
-    <link href="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.11.0/dist/drawflow.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.13.0/dist/drawflow.min.css" rel="stylesheet">
     <!-- Custom CSS -->
     <link href="/css/style.css" rel="stylesheet">
     <style>
@@ -239,31 +239,8 @@
             padding: 0;
             line-height: 1;
         }
-        /* Minimap overlay (task 08) */
-        .minimap {
-            position: absolute;
-            right: 12px;
-            bottom: 12px;
-            width: 160px;
-            height: 110px;
-            background: var(--drawflow-minimap-background, rgba(255, 255, 255, .92));
-            border: 1px solid var(--drawflow-minimap-border, #dee2e6);
-            border-radius: 4px;
-            z-index: 11;
-            overflow: hidden;
-        }
-        .minimap-node {
-            position: absolute;
-            border-radius: 2px;
-            opacity: .85;
-        }
-        .minimap-view {
-            position: absolute;
-            border: 1px solid #0d6efd;
-            background: rgba(13, 110, 253, .08);
-            border-radius: 2px;
-            pointer-events: none;
-        }
+        /* The minimap is floweditor's DrawflowMinimap addon now —
+           its styles live in drawflow.min.css */
         /* Node groups (task 36/39): layer/box styles live in
            floweditor's drawflow.min.css since the model moved there */
         .flow-selected {
@@ -381,84 +358,13 @@
             border-color: #0d6efd;
             box-shadow: 0 0 0 2px rgba(13, 110, 253, .25);
         }
-        .flow-node .node-header {
-            padding: 6px 10px;
-            color: #fff;
-            font-weight: 600;
-            border-radius: 3px 3px 0 0;
-        }
-        .flow-node .node-body {
-            padding: 8px 10px;
-            font-size: .85rem;
-            color: var(--drawflow-node-color, #555);
-        }
-        /* Fallback header colors for legacy types; dynamically typed nodes
-           set the header color inline in the node template */
+        /* Node card, component port and output-label styles moved to
+           floweditor's drawflow.min.css with the nodecard helper bundle.
+           Legacy fallback header colors stay consumer-side. */
         .flow-node.start .node-header { background: #4CAF50; }
         .flow-node.process .node-header { background: #2196F3; }
         .flow-node.decision .node-header { background: #FFC107; }
         .flow-node.end .node-header { background: #F44336; }
-        .flow-node .node-summary {
-            color: #888;
-            font-size: .78rem;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 200px;
-        }
-        /* Per-port output labels (injected next to each .output circle) */
-        #drawflow .drawflow-node .output .output-label {
-            position: absolute;
-            right: 24px;
-            top: 50%;
-            transform: translateY(-50%);
-            font-size: .7rem;
-            color: var(--drawflow-node-color, #666);
-            white-space: nowrap;
-            pointer-events: none;
-        }
-        /* Component port markers (componentIn/componentOut): compact
-           Node-RED-style grey port objects — number badge + optional
-           label — not full node cards. */
-        #drawflow .drawflow-node.componentIn,
-        #drawflow .drawflow-node.componentOut {
-            min-width: 0;
-            width: auto;
-            border: 1px solid #999;
-            border-radius: 3px;
-            background: #f4f4f4;
-        }
-        .component-port {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 10px;
-            font-size: .8rem;
-            color: #444;
-            white-space: nowrap;
-        }
-        .component-port .port-number {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 18px;
-            height: 18px;
-            padding: 0 4px;
-            border-radius: 3px;
-            background: #7e8ba0;
-            color: #fff;
-            font-size: .7rem;
-            font-weight: 600;
-        }
-        .component-port .port-label:empty { display: none; }
-        /* Node-RED appearance parity: header icon + hidden-label compact node */
-        .flow-node .node-header .node-icon {
-            margin-right: 6px;
-            opacity: .9;
-        }
-        .flow-node.label-hidden .node-header .node-icon { margin-right: 0; }
-        .flow-node.label-hidden .node-label { display: none; }
-        .flow-node.label-hidden .node-header { text-align: center; }
         /* Appearance tab icon picker grid */
         .icon-picker-grid {
             display: grid;
@@ -1008,13 +914,9 @@
                     </button>
                 </div>
 
-                <!-- Minimap overlay (task 08) -->
-                <div class="minimap shadow-sm" v-show="showMinimap && minimapNodes.length">
-                    <div v-for="(r, i) in minimapNodes" :key="i" class="minimap-node"
-                         :style="{ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: r.color }"></div>
-                    <div v-if="minimapView" class="minimap-view"
-                         :style="{ left: minimapView.x + 'px', top: minimapView.y + 'px', width: minimapView.w + 'px', height: minimapView.h + 'px' }"></div>
-                </div>
+                <!-- The minimap is floweditor's DrawflowMinimap addon:
+                     it renders its own overlay inside the canvas
+                     container; visibility rides the showMinimap toggle. -->
                 </div>
 
                 <!-- Welcome screen: replaces the whole
@@ -2211,7 +2113,9 @@
 
 <!-- Dependencies -->
 <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.11.0/dist/drawflow.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.13.0/dist/drawflow.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.13.0/dist/drawflow-minimap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/dracory/floweditor@v0.13.0/dist/drawflow-nodecard.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/js/components/navigation.js"></script>
 

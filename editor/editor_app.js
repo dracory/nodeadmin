@@ -91,9 +91,9 @@ const ICON_CHOICES = [
  * Node-RED imports (sign-in-alt, cog, …) render without translation.
  */
 function normalizeIconName(icon) {
+    if (typeof DrawflowNodeCard !== 'undefined') return DrawflowNodeCard.normalizeIcon(icon);
     let v = String(icon || '').trim();
     if (!v) return '';
-    // Node-RED stores font-awesome icons as "font-awesome/fa-<name>"
     v = v.replace(/^font-awesome\//, '');
     v = v.replace(/^fa-/, '');
     return v;
@@ -269,9 +269,7 @@ function initEditorApp() {
                 clipboardPos: null, // last pasted position for cascading pastes
                 contextMenu: { show: false, x: 0, y: 0, nodeId: null },
                 // Minimap (task 08)
-                minimapNodes: [],
-                minimapView: null,
-                minimapTimer: null,
+                minimap: null, // floweditor DrawflowMinimap instance
                 // Minimap visibility is a per-user UI preference (not
                 // workflow data), persisted in localStorage.
                 showMinimap: (function () {
@@ -384,6 +382,11 @@ function initEditorApp() {
             // never reaches connectionCreated/history.
             this.editor.connection_validator = info => this.validateNewConnection(info);
             this.editor.start();
+            // Minimap: floweditor's DrawflowMinimap addon owns rendering
+            // and redraw subscriptions; the app only wires visibility.
+            if (typeof DrawflowMinimap !== 'undefined') {
+                this.minimap = new DrawflowMinimap(this.editor, { visible: this.showMinimap });
+            }
             this.editor.editor_mode = 'edit';
             // Deep link: after the list loads, ?workflow=<id> selects
             // that workflow; back/forward navigates via popstate.
@@ -476,11 +479,6 @@ function initEditorApp() {
             this.editorOn('selectionChanged', ids => {
                 this.selectedNodeIds = (ids || []).map(String);
             });
-
-            // Minimap refresh (task 08), debounced
-            ['nodeCreated', 'nodeRemoved', 'nodeMoved', 'connectionCreated',
-             'connectionRemoved', 'import', 'translate', 'zoom']
-                .forEach(ev => this.editorOn(ev, () => this.scheduleMinimap()));
 
             // Keyboard shortcuts: Ctrl+Z/Y/C/V/D (task 09)
             this._keyHandler = e => this.onGlobalKeydown(e);
@@ -1570,7 +1568,6 @@ function initEditorApp() {
                 const dfAll = this.editor.drawflow.drawflow || {};
                 this.unscopedOwnerId = dfAll.Home ? this.flowIdFor('Home') : null;
                 this.refreshAllOutputLabels();
-                this.scheduleMinimap();
                 // Run-location badges stream hooks here — renderFlow is
                 // the one invariant point every selection path (tree
                 // click, deep link, tab restore, import) funnels through,
@@ -2375,12 +2372,7 @@ function initEditorApp() {
                 // node card chrome (header/body/type).
                 let html;
                 if (isComponentPortClass(type.id)) {
-                    const portNo = (typeof nodeData.portIndex === 'number' ? nodeData.portIndex : 0) + 1;
-                    html = `
-                    <div class="component-port ${type.id}">
-                        <span class="port-number">${portNo}</span>
-                        <span class="port-label">${this.escapeHtml(nodeData.portLabel || '')}</span>
-                    </div>`;
+                    html = DrawflowNodeCard.portHTML(type.id === 'componentIn' ? 'in' : 'out', nodeData);
                 } else {
                     html = this.nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits);
                 }
@@ -2388,27 +2380,21 @@ function initEditorApp() {
             },
 
             /**
-             * Node card HTML. Node-RED appearance parity: the header shows
-             * the node's icon — custom (data.icon) when set, otherwise the
-             * type default — and data.l === false hides the label text,
-             * collapsing the card to a compact icon-only node.
+             * Node card HTML — floweditor's nodecard helper owns the
+             * Node-RED-style markup (icon + label header, l/icon
+             * appearance props, unknown badge); the app only contributes
+             * the summary line and type-specific extras.
              */
             nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits) {
-                const iconName = normalizeIconName(nodeData.icon) || normalizeIconName(type.icon);
-                const iconHtml = iconName ? `<i class="fas fa-${iconName} node-icon"></i>` : '';
-                const hideLabel = nodeData.l === false;
-                // Node-RED cards carry no type text or internal ids — the
-                // icon + color identify the type, details live in the
-                // properties dialog. Unknown types keep a small badge as
-                // the one diagnostic worth surfacing on the canvas.
-                const unknownBadge = known ? '' : ' <span class="badge text-bg-secondary node-unknown-badge">unknown</span>';
-                const bodyBits = [summary ? `<div class="node-summary">${summary}</div>` : '', fireButton || '', queueBits || ''].join('');
-                const bodyHtml = bodyBits.trim() ? `<div class="node-body">${bodyBits}</div>` : '';
-                return `
-                    <div class="flow-node ${type.id}${known ? '' : ' flow-node-unknown'}${hideLabel ? ' label-hidden' : ''}">
-                        <div class="node-header" style="background:${type.color}">${iconHtml}<span class="node-label">${this.escapeHtml(nodeData.name)}</span>${unknownBadge}</div>
-                        ${bodyHtml}
-                    </div>`;
+                return DrawflowNodeCard.cardHTML({
+                    id: type.id,
+                    color: type.color,
+                    icon: type.icon,
+                    data: nodeData,
+                    known: known,
+                    summary: summary,
+                    extra: (fireButton || '') + (queueBits || '')
+                });
             },
 
             /**
@@ -2417,19 +2403,10 @@ function initEditorApp() {
             refreshNodeDom(nodeId, data) {
                 const el = document.getElementById('node-' + nodeId);
                 if (!el) return;
-                const flowNode = el.querySelector('.flow-node');
                 const type = this.findType((data && data.type) || '') || {};
-                const iconName = normalizeIconName((data && data.icon) || '') || normalizeIconName(type.icon || '');
-                const header = el.querySelector('.node-header');
-                if (header) {
-                    header.innerHTML = (iconName ? `<i class="fas fa-${iconName} node-icon"></i>` : '') +
-                        `<span class="node-label">${this.escapeHtml((data && data.name) || '')}</span>`;
-                }
-                if (flowNode) flowNode.classList.toggle('label-hidden', (data && data.l) === false);
+                DrawflowNodeCard.refreshCard(el, type, data);
                 const summaryEl = el.querySelector('.node-summary');
                 if (summaryEl) summaryEl.innerHTML = this.nodeSummary(data);
-                const portLabel = el.querySelector('.component-port .port-label');
-                if (portLabel) portLabel.textContent = String((data && data.portLabel) || '');
                 this.refreshOutputLabels(nodeId);
             },
 
@@ -2438,10 +2415,7 @@ function initEditorApp() {
              * (true/false for binary branches, numbered otherwise)
              */
             defaultOutputLabels(count) {
-                if (count === 2) return ['true', 'false'];
-                const labels = [];
-                for (let i = 1; i <= count; i++) labels.push(String(i));
-                return labels;
+                return DrawflowNodeCard.defaultOutputLabels(count);
             },
 
             /**
@@ -2453,21 +2427,7 @@ function initEditorApp() {
                 if (!el) return;
                 const node = this.editor.getNodeFromId(nodeId);
                 const data = (node && node.data) || {};
-                const labels = Array.isArray(data.outputs) ? data.outputs : [];
-                el.querySelectorAll('.outputs .output').forEach((outputEl, i) => {
-                    let labelEl = outputEl.querySelector('.output-label');
-                    const text = labels[i];
-                    if (!text) {
-                        if (labelEl) labelEl.remove();
-                        return;
-                    }
-                    if (!labelEl) {
-                        labelEl = document.createElement('span');
-                        labelEl.className = 'output-label';
-                        outputEl.appendChild(labelEl);
-                    }
-                    labelEl.textContent = text;
-                });
+                DrawflowNodeCard.applyOutputLabels(el, Array.isArray(data.outputs) ? data.outputs : []);
             },
 
             /**
@@ -3189,7 +3149,6 @@ function initEditorApp() {
                 }
                 this.syncTabsFromEditor();
                 this.refreshAllOutputLabels();
-                this.scheduleMinimap();
                 this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
                 bootstrap.Modal.getInstance(this.$refs.importModal).hide();
@@ -5486,30 +5445,6 @@ function initEditorApp() {
 
             /* ---- Canvas controls (task 08) ---- */
 
-            zoomIn() { this.editor.zoom_in(); this.scheduleMinimap(); },
-            zoomOut() { this.editor.zoom_out(); this.scheduleMinimap(); },
-            zoomReset() { this.editor.zoom_reset(); this.scheduleMinimap(); },
-
-            /**
-             * Bounding box of all nodes in the current child flow
-             * (approximate node size 200x90)
-             */
-            nodeBounds() {
-                const flow = this.editor.drawflow.drawflow[this.editor.module];
-                const data = (flow && flow.data) || {};
-                const NODE_W = NODE_SIZE.w, NODE_H = NODE_SIZE.h;
-                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, count = 0;
-                Object.keys(data).forEach(id => {
-                    const n = data[id];
-                    count++;
-                    minX = Math.min(minX, n.pos_x);
-                    minY = Math.min(minY, n.pos_y);
-                    maxX = Math.max(maxX, n.pos_x + NODE_W);
-                    maxY = Math.max(maxY, n.pos_y + NODE_H);
-                });
-                if (!count) return null;
-                return { minX, minY, maxX, maxY };
-            },
 
             /**
              * Zoom + pan so all nodes in the current child flow fit the viewport
@@ -5523,7 +5458,6 @@ function initEditorApp() {
                     return;
                 }
                 this.markViewDirty();
-                this.scheduleMinimap();
             },
 
             /**
@@ -5532,67 +5466,17 @@ function initEditorApp() {
              */
             centerOnNode(nodeId) {
                 this.editor.centerNode(nodeId);
-                this.scheduleMinimap();
             },
 
             /** Toggle the minimap overlay; preference persists per user. */
             toggleMinimap() {
-                this.showMinimap = !this.showMinimap;
+                if (this.minimap) {
+                    this.showMinimap = this.minimap.toggle();
+                } else {
+                    this.showMinimap = !this.showMinimap;
+                }
                 try { localStorage.setItem('nodeadmin.showMinimap', this.showMinimap ? '1' : '0'); }
                 catch (e) { /* private mode — preference is session-only */ }
-            },
-
-            /**
-             * Debounced minimap refresh (node moves/zooms fire rapidly)
-             */
-            scheduleMinimap() {
-                if (this.minimapTimer) clearTimeout(this.minimapTimer);
-                this.minimapTimer = setTimeout(() => this.updateMinimap(), 250);
-            },
-
-            /**
-             * Recompute the minimap: one small rect per node plus the
-             * current viewport rectangle, all scaled into ~160x110 px.
-             */
-            updateMinimap() {
-                const flow = this.editor.drawflow.drawflow[this.editor.module];
-                const data = (flow && flow.data) || {};
-                const b = this.nodeBounds();
-                const MW = 160, MH = 110, pad = 8;
-                const nodes = [];
-                let view = null;
-                if (b) {
-                    const bw = Math.max(b.maxX - b.minX, 1);
-                    const bh = Math.max(b.maxY - b.minY, 1);
-                    const scale = Math.min((MW - 2 * pad) / bw, (MH - 2 * pad) / bh);
-                    const offX = pad + ((MW - 2 * pad) - bw * scale) / 2;
-                    const offY = pad + ((MH - 2 * pad) - bh * scale) / 2;
-                    Object.keys(data).forEach(id => {
-                        const n = data[id];
-                        const type = this.findType(n.class);
-                        nodes.push({
-                            x: offX + (n.pos_x - b.minX) * scale,
-                            y: offY + (n.pos_y - b.minY) * scale,
-                            w: Math.max(4, 200 * scale),
-                            h: Math.max(3, 90 * scale),
-                            color: (type && type.color) || '#adb5bd'
-                        });
-                    });
-                    const container = this.editor.precanvas;
-                    if (container) {
-                        const z = this.editor.zoom || 1;
-                        const vx = (-this.editor.canvas_x) / z;
-                        const vy = (-this.editor.canvas_y) / z;
-                        view = {
-                            x: offX + (vx - b.minX) * scale,
-                            y: offY + (vy - b.minY) * scale,
-                            w: (container.clientWidth / z) * scale,
-                            h: (container.clientHeight / z) * scale
-                        };
-                    }
-                }
-                this.minimapNodes = nodes;
-                this.minimapView = view;
             },
 
             /* ---- Undo/redo history (task 09) ---- */
@@ -5677,7 +5561,6 @@ function initEditorApp() {
                 this.historySnapshot = snap;
                 this.syncTabsFromEditor();
                 this.refreshAllOutputLabels();
-                this.scheduleMinimap();
                 this.markAllDirty();
             },
 
@@ -5858,7 +5741,6 @@ function initEditorApp() {
                     this.editor.changeModule(tab.childFlow);
                 }
                 this.activeTab = tab.childFlow;
-                this.scheduleMinimap();
             },
 
             /**
@@ -6532,7 +6414,7 @@ function initEditorApp() {
             this.disconnectRunlocStream();
             if (this.runlocWatchTimer) clearInterval(this.runlocWatchTimer);
             this.stopPolling();
-            if (this.minimapTimer) clearTimeout(this.minimapTimer);
+            if (this.minimap) this.minimap.destroy();
             if (this.historyDebounce) clearTimeout(this.historyDebounce);
             if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
             if (this._popHandler) window.removeEventListener('popstate', this._popHandler);
