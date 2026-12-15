@@ -2083,35 +2083,6 @@ function initEditorApp() {
             },
 
             /**
-             * Build a short one-line summary of key config values for display
-             * in the node body (like Node-RED's label text). Skips name/type.
-             */
-            nodeSummary(data) {
-                // Internal bookkeeping keys never render: child flow
-                // routing, port metadata, appearance and state flags are
-                // canvas plumbing, not user-facing configuration.
-                const skip = {
-                    name: 1, type: 1, outputs: 1,
-                    childFlow: 1, childFlowName: 1, portIndex: 1, portLabel: 1,
-                    l: 1, icon: 1, d: 1, disabled: 1, info: 1,
-                    x: 1, y: 1, wires: 1, id: 1
-                };
-                const parts = [];
-                Object.keys(data || {}).forEach(key => {
-                    if (skip[key] || parts.length >= 2) return;
-                    let v = data[key];
-                    if (v === undefined || v === null || v === '') return;
-                    if (typeof v === 'object') {
-                        const keys = Object.keys(v);
-                        if (keys.length === 0) return;
-                        v = '{' + keys.length + ' items}';
-                    }
-                    parts.push(this.escapeHtml(key) + ': ' + this.escapeHtml(v));
-                });
-                return parts.join(' · ');
-            },
-
-            /**
              * Number of output ports a switch node needs:
              * one per rule, plus a trailing "otherwise" port when enabled
              * (matches the engine's SelectPorts contract).
@@ -2349,7 +2320,6 @@ function initEditorApp() {
                     });
                     nodeData.portIndex = maxPort + 1;
                 }
-                const summary = this.nodeSummary(nodeData);
                 // Inject nodes get a manual "fire" button in the node body
                 const fireButton = type.id === 'inject'
                     ? `<button class="inject-fire-btn btn btn-sm btn-outline-success mt-1" title="Fire inject">
@@ -2374,7 +2344,7 @@ function initEditorApp() {
                 if (isComponentPortClass(type.id)) {
                     html = DrawflowNodeCard.portHTML(type.id === 'componentIn' ? 'in' : 'out', nodeData);
                 } else {
-                    html = this.nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits);
+                    html = this.nodeCardHtml(type, nodeData, known, fireButton, queueBits);
                 }
                 return this.editor.addNode(nodeData.name, type.inputs, outputCount, x, y, type.id, nodeData, html, false);
             },
@@ -2383,16 +2353,16 @@ function initEditorApp() {
              * Node card HTML — floweditor's nodecard helper owns the
              * Node-RED-style markup (icon + label header, l/icon
              * appearance props, unknown badge); the app only contributes
-             * the summary line and type-specific extras.
+             * type-specific extras (inject fire button, queue badges).
              */
-            nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits) {
+            nodeCardHtml(type, nodeData, known, fireButton, queueBits) {
                 return DrawflowNodeCard.cardHTML({
                     id: type.id,
                     color: type.color,
                     icon: type.icon,
                     data: nodeData,
                     known: known,
-                    summary: summary,
+                    summary: '',
                     extra: (fireButton || '') + (queueBits || '')
                 });
             },
@@ -2405,8 +2375,6 @@ function initEditorApp() {
                 if (!el) return;
                 const type = this.findType((data && data.type) || '') || {};
                 DrawflowNodeCard.refreshCard(el, type, data);
-                const summaryEl = el.querySelector('.node-summary');
-                if (summaryEl) summaryEl.innerHTML = this.nodeSummary(data);
                 this.refreshOutputLabels(nodeId);
             },
 
