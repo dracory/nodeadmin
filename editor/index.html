@@ -731,8 +731,7 @@
                         </template>
                         <template v-else-if="row.type === 'flow'">
                             <i v-if="!row.item.enabled" class="fas fa-ban ms-auto" title="Child flow disabled"></i>
-                        <template v-else>
-                            <span class="ms-auto d-flex align-items-center" style="gap: 4px">
+                            <span v-else class="ms-auto d-flex align-items-center" style="gap: 4px">
                                 <span v-if="flowDirty(row.item.childFlow)" class="flow-dirty-dot"
                                       title="Unsaved changes — open the tab and Save"></span>
                                 <span v-if="row.item.open" class="flow-open-dot" title="Open in a tab"></span>
