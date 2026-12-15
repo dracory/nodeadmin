@@ -62,6 +62,12 @@ function initEditorApp() {
     const { createApp } = Vue;
 
     const app = createApp({
+        // The application markup lives in the inert
+        // <template id="editor-app-template"> tag of the index page —
+        // template source is not document content, so the browser
+        // never paints raw {{ }} bindings before the runtime compiles
+        // them. #app is an empty mount point.
+        template: '#editor-app-template',
         data() {
             return {
                 editor: null,

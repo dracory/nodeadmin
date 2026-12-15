@@ -604,7 +604,13 @@
 </head>
 <body>
 
-<div id="app">
+<!-- Vue mount point — intentionally empty. The application markup
+     lives in the inert <template> below: template source is not
+     document content, so the browser never paints raw {{ }} bindings
+     while the Vue runtime is still loading. -->
+<div id="app"></div>
+
+<template id="editor-app-template">
     <!-- Shared app chrome (single parent layout, like cmsadmin's
          server-side Layout): the navbar — incl. the Bootlegance Theme
          Settings dropdown and user menu — comes from the AppNavigation
@@ -2036,7 +2042,7 @@
             </div>
         </div>
     </div>
-</div>
+</template>
 
 <!-- Dependencies -->
 <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
