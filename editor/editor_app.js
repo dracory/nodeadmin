@@ -112,6 +112,22 @@ function initEditorApp() {
                 // in the task: remembering state needs no persistence).
                 paletteCollapsed: {},
                 dirty: false, // unsaved changes on the canvas
+                // Scoped-save dirty tracking (VS Code model: Save persists
+                // the tab you see). dirtyFlows holds canvas child flow keys
+                // with unsaved node/edge edits; viewDirty covers view-level
+                // state (groups, env, tabs, folders, props) which rides
+                // along on every save; needsFullSave forces the next save
+                // to send the whole document (canvas import/undo); deletedFlowIds
+                // are child flow ids whose nodes must be purged server-side.
+                dirtyFlows: {},
+                viewDirty: false,
+                needsFullSave: false,
+                deletedFlowIds: [],
+                // Child flow id that owns legacy nodes persisted without
+                // data.childFlow — they always resolve onto the 'Home'
+                // canvas, so its id is captured at render time (survives
+                // a later Home rename/delete for scoped-save purging).
+                unscopedOwnerId: null,
                 importJson: '',
                 importError: '',
                 // Child flow import modal (childflow_export_import): pasted
@@ -333,8 +349,11 @@ function initEditorApp() {
             this.$refs.addNodeModal.addEventListener('hidden.bs.modal', () => {
                 this.pendingWire = null;
             });
-            this.editorOn('nodeCreated', id => { this.refreshOutputLabels(id); this.dirty = true; });
-            this.editorOn('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.dirty = true; });
+            this.editorOn('nodeCreated', id => { this.refreshOutputLabels(id); this.markFlowDirty(); });
+            // Wholesale canvas replaces (file import, undo/redo snapshot
+            // restore) cannot be expressed as per-flow scopes — the next
+            // save must send the full document.
+            this.editorOn('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.markAllDirty(); });
             // Run-location badge DOM dirty flag: node lifecycle events
             // recreate/redraw node elements, wiping badge spans — the
             // 1s watchdog re-applies counts only when the signature
@@ -356,13 +375,13 @@ function initEditorApp() {
             // library. App policy: properties modal, dirty, history.
             this.editorOn('groupLabelDblclick', g => this.openGroupProps(g));
             this.editorOn('groupMembershipChanged', () => {
-                this.dirty = true;
+                this.markViewDirty();
                 this.refreshDisabledDom();
                 this.pushHistoryDebounced();
             });
             ['groupCreated', 'groupRemoved', 'groupUpdated', 'groupMoved', 'groupResized']
                 .forEach(ev => this.editorOn(ev, () => {
-                    this.dirty = true;
+                    this.markViewDirty();
                     // Drop-time membership (task 38): dragging the last
                     // member out of a group fires groupRemoved mid
                     // drag-end, while groupMembershipChanged/nodeMoved
@@ -372,8 +391,12 @@ function initEditorApp() {
                     if (ev === 'groupRemoved' && this.historyDebounce) return;
                     this.pushHistory();
                 }));
-            ['nodeRemoved', 'nodeMoved', 'connectionRemoved', 'nodeDataChanged', 'translate', 'zoom']
-                .forEach(ev => this.editorOn(ev, () => { this.dirty = true; }));
+            // Node-level mutations dirty the canvas child flow being
+            // edited; translate (pan) and zoom are view state only.
+            ['nodeRemoved', 'nodeMoved', 'connectionRemoved', 'nodeDataChanged']
+                .forEach(ev => this.editorOn(ev, () => { this.markFlowDirty(); }));
+            ['translate', 'zoom']
+                .forEach(ev => this.editorOn(ev, () => { this.markViewDirty(); }));
 
             // History snapshots (task 09): record meaningful mutations.
             // connectionCreated pushes only after validation (see onConnectionCreated).
@@ -1186,7 +1209,7 @@ function initEditorApp() {
                     this.clearNodeStatuses();
                     this.renderFlow(this.selectedWorkflow);
                     this.applyView(this.selectedWorkflow.view);
-                    this.dirty = false;
+                    this.resetDirtyState();
                     // Deployment is server-managed workflow state, not a
                     // per-tab UI guess: a freshly selected deployed workflow
                     // must expose Stop (and deletion must stay gated) even
@@ -1258,7 +1281,7 @@ function initEditorApp() {
                 this.resetTravellerState();
                 this.flowTabs = [];
                 this.activeTab = null;
-                this.dirty = false;
+                this.resetDirtyState();
                 this.disconnectRunlocStream();
             },
 
@@ -1465,6 +1488,13 @@ function initEditorApp() {
                 }
                 // Per-workflow history: clear stacks on workflow switch (task 09)
                 this.clearHistory();
+                // The canvas now mirrors the stored document — every
+                // scoped dirty marker from the previous render is stale.
+                this.resetDirtyState();
+                // Pin the owner of legacy unscoped nodes while the Home
+                // canvas (their materialization target) still exists.
+                const dfAll = this.editor.drawflow.drawflow || {};
+                this.unscopedOwnerId = dfAll.Home ? this.flowIdFor('Home') : null;
                 this.refreshAllOutputLabels();
                 this.scheduleMinimap();
                 // Run-location badges stream hooks here — renderFlow is
@@ -1687,19 +1717,24 @@ function initEditorApp() {
             },
 
             /**
-             * Convert the Drawflow export into backend {nodes, edges}
+             * Convert the Drawflow export into backend {nodes, edges}.
+             * onlyModules (array of canvas child flow keys) restricts the
+             * export to those tabs for scoped saves; omit for the whole
+             * document.
              */
-            exportFlow() {
+            exportFlow(onlyModules) {
                 const exported = this.editor.export();
                 const childFlows = (exported && exported.drawflow) || {};
                 const nodes = [];
                 const edges = [];
+                const wanted = onlyModules ? new Set(onlyModules) : null;
                 // Merge every Drawflow child flow (tab) into the single backend
                 // nodes+edges set. data.childFlow carries the stable child flow
                 // id (meta.id); data.childFlowName is a denormalized display
                 // label so stored documents stay human-readable. Canvas
                 // child flow keys remain names — Drawflow keys child flows by name.
                 Object.keys(childFlows).forEach(flowName => {
+                    if (wanted && !wanted.has(flowName)) return;
                     const meta = (this.editor && typeof this.editor.getModuleMeta === 'function')
                         ? (this.editor.getModuleMeta(flowName) || {}) : {};
                     // Component template childFlows serialize as type:"component"
@@ -1754,10 +1789,12 @@ function initEditorApp() {
              * graph. The def id is the child flow's stable meta.id so
              * "component:<id>" instances keep resolving across save/load.
              */
-            serializeComponentDefs() {
+            serializeComponentDefs(onlyModules) {
                 const df = (this.editor && this.editor.drawflow.drawflow) || {};
+                const wanted = onlyModules ? new Set(onlyModules) : null;
                 const defs = [];
                 Object.keys(df).forEach(name => {
+                    if (wanted && !wanted.has(name)) return;
                     const meta = (this.editor && typeof this.editor.getModuleMeta === 'function')
                         ? (this.editor.getModuleMeta(name) || {}) : {};
                     if ((meta.role || 'flow') !== 'component') return;
@@ -2526,7 +2563,7 @@ function initEditorApp() {
                 this.editor.updateNodeDataFromId(nodeId, data);
                 this.refreshNodeDom(nodeId, data);
                 this.refreshDisabledDom();
-                this.dirty = true;
+                this.markFlowDirty();
                 this.pushHistory();
             },
 
@@ -2562,7 +2599,7 @@ function initEditorApp() {
                     try { this.editor.updateGroup(g.id, { disabled: disabled }); } catch (e) { /* optional */ }
                 }
                 this.refreshDisabledDom();
-                this.dirty = true;
+                this.markViewDirty();
                 this.pushHistory();
             },
 
@@ -2690,7 +2727,7 @@ function initEditorApp() {
                 bootstrap.Modal.getInstance(this.$refs.envModal).hide();
                 if (edit.target === 'flow') {
                     this.flowEnv = rows;
-                    this.dirty = true;
+                    this.markViewDirty();
                     this.pushHistory();
                     return;
                 }
@@ -2700,7 +2737,7 @@ function initEditorApp() {
                         const g = (df[flow].groups || {})[edit.groupId];
                         if (g) {
                             g.env = rows;
-                            this.dirty = true;
+                            this.markViewDirty();
                             this.pushHistory();
                             break;
                         }
@@ -2712,7 +2749,7 @@ function initEditorApp() {
                     // into the definition's env[] on save.
                     if (typeof this.editor.setModuleMeta === 'function') {
                         this.editor.setModuleMeta(edit.flowKey, { env: rows });
-                        this.dirty = true;
+                        this.markFlowDirty(edit.flowKey);
                         this.pushHistory();
                     }
                     return;
@@ -2897,7 +2934,7 @@ function initEditorApp() {
                 this.flowTreeVersion++;
                 this.switchTab(tab);
                 this.pushHistory();
-                this.dirty = true;
+                this.markFlowDirty(key);
                 this.showToast('Component created — it now appears in Add Node; Save to persist', 'info');
                 return key;
             },
@@ -2911,7 +2948,7 @@ function initEditorApp() {
                 let json = null;
                 if (this.selectedWorkflow) {
                     try {
-                        if (this.dirty) await this.saveWorkflow();
+                        if (this.dirty) await this.saveWorkflow(true);
                         const data = await this.api('/api/workflow-export-nodered', { id: this.selectedWorkflow.id });
                         if (data.flow) json = JSON.stringify(data.flow, null, 2);
                     } catch (err) {
@@ -2996,7 +3033,7 @@ function initEditorApp() {
                 this.syncTabsFromEditor();
                 this.refreshAllOutputLabels();
                 this.scheduleMinimap();
-                this.dirty = true;
+                this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
                 bootstrap.Modal.getInstance(this.$refs.importModal).hide();
             },
@@ -3060,7 +3097,7 @@ function initEditorApp() {
              * connectionCreated is a committed, valid connection
              */
             onConnectionCreated(info) {
-                this.dirty = true;
+                this.markFlowDirty();
                 this.pushHistory();
             },
 
@@ -3177,7 +3214,7 @@ function initEditorApp() {
                     } finally {
                         this.suppressHistory = false;
                     }
-                    this.dirty = true;
+                    this.markFlowDirty();
                     this.pushHistory();
                 } else {
                     const precanvas = this.editor.precanvas;
@@ -3896,7 +3933,7 @@ function initEditorApp() {
                 // (that event only comes from inline contenteditable
                 // edits) — mark dirty + history here or the property
                 // change would deploy stale config.
-                this.dirty = true;
+                this.markFlowDirty();
                 this.pushHistory();
                 bootstrap.Modal.getInstance(this.$refs.nodePropsModal).hide();
             },
@@ -3942,16 +3979,111 @@ function initEditorApp() {
                 }
             },
 
+            /* ---- Scoped-save dirty tracking ---- */
+
+            /**
+             * Recompute the aggregate dirty flag from the scoped state:
+             * a full-document save is pending, view state changed, a
+             * child flow has unsaved node edits, or child flows were
+             * deleted and still need purging server-side.
+             */
+            recomputeDirty() {
+                this.dirty = this.needsFullSave || this.viewDirty ||
+                    Object.keys(this.dirtyFlows || {}).length > 0 ||
+                    (this.deletedFlowIds || []).length > 0;
+            },
+
+            /**
+             * Clear every dirty marker — used on workflow load/render
+             * and after a successful FULL save (which persists
+             * everything). Scoped saves clear only their own scope.
+             */
+            resetDirtyState() {
+                this.dirtyFlows = {};
+                this.viewDirty = false;
+                this.needsFullSave = false;
+                this.deletedFlowIds = [];
+                this.dirty = false;
+            },
+
+            /**
+             * Mark a canvas child flow (module key) as having unsaved
+             * node/edge edits. Defaults to the module currently on
+             * canvas — you can only edit the visible tab.
+             */
+            markFlowDirty(name) {
+                const key = name || (this.editor && this.editor.module) || '';
+                if (key) this.dirtyFlows[key] = true;
+                this.dirty = true;
+            },
+
+            /** View-level state changed (groups, env, tabs, folders, props, zoom). */
+            markViewDirty() {
+                this.viewDirty = true;
+                this.dirty = true;
+            },
+
+            /** The whole canvas was replaced — next save must be a full-document save. */
+            markAllDirty() {
+                this.needsFullSave = true;
+                this.dirty = true;
+            },
+
+            /** True when the named canvas child flow has unsaved node edits (tab/tree dot). */
+            flowDirty(name) {
+                return !!(this.dirtyFlows && this.dirtyFlows[name]);
+            },
+
             /**
              * Save the current flow to the API
+             *
+             * Scoped-save model (VS Code "save current file"): the toolbar
+             * Save persists ONLY the active child flow's nodes/edges plus
+             * the (tiny) workflow view blob and any pending child-flow
+             * deletions — other dirty tabs keep their dots and stay
+             * unsaved. Pass full=true for actions that must persist the
+             * whole document (deploy, exports, child-flow import merge).
              */
-            async saveWorkflow() {
-                if (!this.selectedWorkflow) return;
-                const flow = this.exportFlow();
-                // Component definitions are canvas childFlows now: each
-                // role:"component" child flow serializes back into a
-                // type:"component" definition node (component_child_flow_tree).
-                this.serializeComponentDefs().forEach(d => flow.nodes.push(d));
+            async saveWorkflow(full) {
+                if (!this.selectedWorkflow) return false;
+                const scoped = full !== true && !this.needsFullSave;
+                let flow;
+                let scopes = null;
+                let unscopedScope = null;
+                let savedScopeName = null;
+                if (scoped) {
+                    scopes = [];
+                    const active = this.activeTab || (this.editor && this.editor.module) || null;
+                    savedScopeName = active;
+                    if (active) {
+                        scopes.push(this.flowIdFor(active));
+                        flow = this.exportFlow([active]);
+                        // A component definition child flow serializes back
+                        // into its type:"component" node — include it when
+                        // the active tab IS the definition.
+                        if (this.flowRoleFor(active) === 'component') {
+                            this.serializeComponentDefs([active]).forEach(d => flow.nodes.push(d));
+                        }
+                    } else {
+                        flow = { nodes: [], edges: [] };
+                    }
+                    // Pending child-flow deletions always ride along — a
+                    // scope with no incoming nodes purges that flow's
+                    // stored children server-side.
+                    (this.deletedFlowIds || []).forEach(id => {
+                        if (scopes.indexOf(id) === -1) scopes.push(id);
+                    });
+                    // Nodes persisted before the id-keyed childFlow model
+                    // carry no data.childFlow — they resolve onto the
+                    // 'Home' canvas, whose id was pinned at render time.
+                    unscopedScope = this.unscopedOwnerId;
+                } else {
+                    flow = this.exportFlow();
+                    // Component definitions are canvas childFlows now: each
+                    // role:"component" child flow serializes back into a
+                    // type:"component" definition node (component_child_flow_tree).
+                    this.serializeComponentDefs().forEach(d => flow.nodes.push(d));
+                }
                 this.setSaveStatus('saving', 'Saving...');
                 try {
                     // Preserve unrelated view keys (inboxCapacity,
@@ -3967,16 +4099,31 @@ function initEditorApp() {
                     } else {
                         delete view.env;
                     }
-                    const data = await this.api('/api/workflow-update', {
+                    const body = {
                         id: this.selectedWorkflow.id,
                         name: this.selectedWorkflow.name,
                         description: this.selectedWorkflow.description || '',
                         nodes: flow.nodes,
                         edges: flow.edges,
                         view: view
-                    });
+                    };
+                    if (scopes) {
+                        body.scopes = scopes;
+                        if (unscopedScope) body.unscopedScope = unscopedScope;
+                    }
+                    const data = await this.api('/api/workflow-update', body);
                     this.selectedWorkflow = data.workflow;
-                    this.dirty = false;
+                    if (scoped) {
+                        // Only the saved scope + view state + purged
+                        // deletions are now persisted; other dirty tabs
+                        // keep their markers.
+                        if (savedScopeName) delete this.dirtyFlows[savedScopeName];
+                        this.deletedFlowIds = [];
+                        this.viewDirty = false;
+                    } else {
+                        this.resetDirtyState();
+                    }
+                    this.recomputeDirty();
                     this.setSaveStatus('saved', 'Saved');
                     return true;
                 } catch (err) {
@@ -4227,7 +4374,7 @@ function initEditorApp() {
                     row.name = name;
                     row.description = this.selectedWorkflow.description;
                 }
-                this.dirty = true;
+                this.markViewDirty();
                 this.pushHistory();
                 bootstrap.Modal.getInstance(this.$refs.workflowPropsModal).hide();
                 this.showToast('Workflow properties updated — press Save to persist', 'info');
@@ -4261,7 +4408,7 @@ function initEditorApp() {
                 if (!this.selectedWorkflow || this.running) return;
                 if (this.dirty) {
                     this.showToast('Unsaved changes — saving before deploy', 'info');
-                    if (!(await this.saveWorkflow())) {
+                    if (!(await this.saveWorkflow(true))) {
                         this.showToast('Deploy aborted — could not save changes', 'danger');
                         return;
                     }
@@ -5174,7 +5321,7 @@ function initEditorApp() {
                     this.showToast('No nodes to fit', 'info');
                     return;
                 }
-                this.dirty = true;
+                this.markViewDirty();
                 this.scheduleMinimap();
             },
 
@@ -5323,7 +5470,7 @@ function initEditorApp() {
                 this.syncTabsFromEditor();
                 this.refreshAllOutputLabels();
                 this.scheduleMinimap();
-                this.dirty = true;
+                this.markAllDirty();
             },
 
             /**
@@ -5424,7 +5571,7 @@ function initEditorApp() {
                     this.clipboardPos.x, this.clipboardPos.y,
                     c.class, data, c.html, false);
                 this.refreshOutputLabels(id);
-                this.dirty = true;
+                this.markFlowDirty();
             },
 
             /**
@@ -5441,7 +5588,7 @@ function initEditorApp() {
                     node.pos_x + 30, node.pos_y + 30,
                     node.class, data, node.html, false);
                 this.refreshOutputLabels(id);
-                this.dirty = true;
+                this.markFlowDirty();
             },
 
             /**
@@ -5471,7 +5618,7 @@ function initEditorApp() {
                     }).then(() => this.pollRunlocCounts())
                       .catch(err => console.warn('Node cascade failed:', err.message));
                 }
-                this.dirty = true;
+                this.markFlowDirty();
             },
 
             /**
@@ -5528,7 +5675,7 @@ function initEditorApp() {
                 this.flowTreeVersion++;
                 this.switchTab(tab);
                 this.pushHistory();
-                this.dirty = true;
+                this.markViewDirty();
                 return name;
             },
 
@@ -5553,7 +5700,7 @@ function initEditorApp() {
                 }
                 this.flowTabs = this.flowTabs.filter(t => t.childFlow !== tab.childFlow);
                 this.flowTreeVersion++;
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             /* ---- Child flow navigator tree ---- */
@@ -5568,7 +5715,7 @@ function initEditorApp() {
                     tab = { childFlow: item.childFlow, label: item.label, role: item.role };
                     this.flowTabs.push(tab);
                     // The open set persists via view.openFlows
-                    this.dirty = true;
+                    this.markViewDirty();
                     this.flowTreeVersion++;
                 }
                 this.switchTab(tab);
@@ -5650,7 +5797,7 @@ function initEditorApp() {
                     parentId: parentId || null,
                     childFlows: []
                 });
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             renameTreeFolder(folder) {
@@ -5658,7 +5805,7 @@ function initEditorApp() {
                 const name = (window.prompt('Rename folder', folder.name) || '').trim();
                 if (!name || name === folder.name) return;
                 folder.name = name;
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             /**
@@ -5676,7 +5823,7 @@ function initEditorApp() {
                 };
                 mark(folder.id);
                 this.treeGroups = this.treeGroups.filter(g => !doomed[g.id]);
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             /**
@@ -5695,7 +5842,7 @@ function initEditorApp() {
                     if (!Array.isArray(folder.childFlows)) folder.childFlows = [];
                     folder.childFlows.push(mid);
                 }
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             /** Create a child flow and place it inside a folder. */
@@ -5893,7 +6040,7 @@ function initEditorApp() {
                     return this.exportComponentDef({ id: this.flowIdFor(flowKey) });
                 }
                 try {
-                    if (this.dirty) await this.saveWorkflow();
+                    if (this.dirty) await this.saveWorkflow(true);
                     const data = await this.api('/api/child-flow-export', {
                         id: this.selectedWorkflow.id,
                         childFlow: this.flowIdFor(flowKey)
@@ -5923,7 +6070,7 @@ function initEditorApp() {
             async exportComponentDef(def) {
                 if (!this.selectedWorkflow || !def) return;
                 try {
-                    if (this.dirty) await this.saveWorkflow();
+                    if (this.dirty) await this.saveWorkflow(true);
                     const data = await this.api('/api/child-flow-export', {
                         id: this.selectedWorkflow.id,
                         component: def.id
@@ -5972,8 +6119,9 @@ function initEditorApp() {
                 }
                 try {
                     // The backend merges into the stored document, so
-                    // unsaved canvas edits must be persisted first.
-                    if (this.dirty) await this.saveWorkflow();
+                    // unsaved canvas edits must be persisted first — a
+                    // full save, since the merge sees every child flow.
+                    if (this.dirty) await this.saveWorkflow(true);
                     const data = await this.api('/api/child-flow-import', {
                         id: this.selectedWorkflow.id,
                         child_flow_export: parsed
@@ -5983,7 +6131,7 @@ function initEditorApp() {
                         this.selectedWorkflow = data.workflow;
                         this.renderFlow(data.workflow);
                         this.applyView(data.workflow.view);
-                        this.dirty = false;
+                        this.resetDirtyState();
                     }
                     const warnings = data.warnings || [];
                     warnings.forEach(w => console.warn('child flow import:', w));
@@ -6031,7 +6179,10 @@ function initEditorApp() {
                 this.knownFlows = this.knownFlows.map(m => (m === flowKey ? name : m));
                 this.flowTreeVersion++;
                 this.pushHistory();
-                this.dirty = true;
+                this.markViewDirty();
+                // childFlowName on the flow's stored nodes is a
+                // denormalized label — refresh it on that flow's next save.
+                this.markFlowDirty(name);
                 return name;
             },
 
@@ -6056,7 +6207,7 @@ function initEditorApp() {
                 if (tab) tab.disabled = disabled;
                 this.refreshDisabledDom();
                 this.flowTreeVersion++;
-                this.dirty = true;
+                this.markViewDirty();
                 this.pushHistory();
             },
 
@@ -6076,6 +6227,15 @@ function initEditorApp() {
                 const label = this.flowLabelFor(flowKey);
                 const kind = this.flowRoleFor(flowKey) === 'component' ? 'component' : 'child flow';
                 if (!confirm(`Delete ${kind} "${label}"? Its nodes and wires will be removed.`)) return;
+
+                // Capture the stable child flow id BEFORE removeModule —
+                // the scoped save purges this id's stored nodes/edges even
+                // when another tab is active.
+                const doomedId = this.flowIdFor(flowKey);
+                delete this.dirtyFlows[flowKey];
+                if (this.deletedFlowIds.indexOf(doomedId) === -1) {
+                    this.deletedFlowIds.push(doomedId);
+                }
 
                 // If the doomed child flow is the visible one, activate a
                 // survivor first — removeModule on the current child flow
@@ -6104,7 +6264,7 @@ function initEditorApp() {
                 this.flowTreeVersion++;
                 this.refreshDisabledDom();
                 this.pushHistory();
-                this.dirty = true;
+                this.markViewDirty();
             },
 
             /**
@@ -6122,7 +6282,7 @@ function initEditorApp() {
                 }
                 this.refreshDisabledDom();
                 this.flowTreeVersion++;
-                this.dirty = true;
+                this.markViewDirty();
                 this.pushHistory();
             },
 

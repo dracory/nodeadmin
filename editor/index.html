@@ -169,6 +169,24 @@
             margin-left: auto;
             flex: none;
         }
+        /* Scoped-save dirty marker: amber dot on tabs/tree rows whose
+           child flow has unsaved node edits (Save persists that tab). */
+        .flow-item .flow-dirty-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #fd7e14;
+            flex: none;
+        }
+        .flow-tab .flow-dirty-dot {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #fd7e14;
+            margin-left: 4px;
+            vertical-align: middle;
+        }
         .flow-empty {
             padding: 2px 4px 2px 22px;
             color: #adb5bd;
@@ -713,7 +731,12 @@
                         </template>
                         <template v-else-if="row.type === 'flow'">
                             <i v-if="!row.item.enabled" class="fas fa-ban ms-auto" title="Child flow disabled"></i>
-                            <span v-else-if="row.item.open" class="flow-open-dot" title="Open in a tab"></span>
+                        <template v-else>
+                            <span class="ms-auto d-flex align-items-center" style="gap: 4px">
+                                <span v-if="flowDirty(row.item.childFlow)" class="flow-dirty-dot"
+                                      title="Unsaved changes — open the tab and Save"></span>
+                                <span v-if="row.item.open" class="flow-open-dot" title="Open in a tab"></span>
+                            </span>
                         </template>
                     </div>
                     <div v-if="!workflows.length && !workflowGroups.length" class="flow-empty">No workflows — + to create</div>
@@ -758,7 +781,11 @@
                         <i class="fas fa-object-group text-secondary"></i>
                         <span class="text-truncate">{{ row.label }}</span>
                         <i v-if="!row.item.enabled" class="fas fa-ban ms-auto" title="Component disabled"></i>
-                        <span v-else-if="row.item.open" class="flow-open-dot" title="Open in a tab"></span>
+                        <span v-else class="ms-auto d-flex align-items-center" style="gap: 4px">
+                            <span v-if="flowDirty(row.item.childFlow)" class="flow-dirty-dot"
+                                  title="Unsaved changes — open the tab and Save"></span>
+                            <span v-if="row.item.open" class="flow-open-dot" title="Open in a tab"></span>
+                        </span>
                     </div>
                     <div v-if="!componentTreeRows.length" class="flow-empty">
                         {{ selectedWorkflow ? 'No components — + to create' : 'Select a workflow to see its components' }}
@@ -786,6 +813,8 @@
                             @click="switchTab(tab)" @dblclick="renameFlowTab(tab)"
                             @contextmenu.prevent="toggleFlowTabDisabled(tab)">
                         <i v-if="tab.role === 'component'" class="fas fa-object-group me-1" title="Component"></i>{{ tab.label }}
+                        <span v-if="flowDirty(tab.childFlow)" class="flow-dirty-dot"
+                              title="Unsaved changes — Save persists this tab"></span>
                         <i v-if="tab.disabled" class="fas fa-ban ms-1" title="Flow disabled"></i>
                         <span class="flow-tab-close"
                               title="Close flow" @click.stop="closeFlowTab(tab)">&times;</span>
@@ -813,7 +842,7 @@
                         <i class="fas fa-plus"></i>
                     </button>
                     <button class="btn btn-primary" :disabled="!selectedWorkflow || !dirty || saveStatus === 'saving'"
-                            @click="saveWorkflow" title="Save workflow">
+                            @click="saveWorkflow()" title="Save this child flow">
                         <i class="fas fa-save"></i>
                     </button>
                     <button class="btn btn-outline-danger ms-2" :disabled="!selectedWorkflow || workflowDeleteDisabled(selectedWorkflow)"

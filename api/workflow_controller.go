@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -45,6 +46,27 @@ type edgeJSON struct {
 	TargetKey string `json:"targetKey,omitempty"`
 }
 
+// nodeToJSON maps a stored node to its wire form
+func nodeToJSON(n nodestore.NodeInterface) nodeJSON {
+	return nodeJSON{
+		ID:       n.GetID(),
+		Type:     n.GetType(),
+		Position: positionJSON{X: n.GetPositionX(), Y: n.GetPositionY()},
+		Data:     n.GetData(),
+	}
+}
+
+// edgeToJSON maps a stored edge to its wire form
+func edgeToJSON(e nodestore.EdgeInterface) edgeJSON {
+	return edgeJSON{
+		ID:        e.GetID(),
+		Source:    e.GetSource(),
+		SourceKey: e.GetSourceKey(),
+		Target:    e.GetTarget(),
+		TargetKey: e.GetTargetKey(),
+	}
+}
+
 // workflowToJSON maps a nodestore workflow to its wire form
 func workflowToJSON(wf nodestore.WorkflowInterface) workflowJSON {
 	out := workflowJSON{
@@ -60,21 +82,10 @@ func workflowToJSON(wf nodestore.WorkflowInterface) workflowJSON {
 		UpdatedAt:   wf.GetUpdatedAt(),
 	}
 	for _, n := range wf.GetNodes() {
-		out.Nodes = append(out.Nodes, nodeJSON{
-			ID:       n.GetID(),
-			Type:     n.GetType(),
-			Position: positionJSON{X: n.GetPositionX(), Y: n.GetPositionY()},
-			Data:     n.GetData(),
-		})
+		out.Nodes = append(out.Nodes, nodeToJSON(n))
 	}
 	for _, e := range wf.GetEdges() {
-		out.Edges = append(out.Edges, edgeJSON{
-			ID:        e.GetID(),
-			Source:    e.GetSource(),
-			SourceKey: e.GetSourceKey(),
-			Target:    e.GetTarget(),
-			TargetKey: e.GetTargetKey(),
-		})
+		out.Edges = append(out.Edges, edgeToJSON(e))
 	}
 	return out
 }
@@ -176,12 +187,152 @@ func (a *Api) createWorkflow(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
+// workflowUpdateRequest extends the wire workflow with the scoped-save
+// fields. Scopes is a pointer so an absent key (full-document replace,
+// legacy clients) stays distinguishable from an explicit empty list
+// (view/metadata-only save).
+type workflowUpdateRequest struct {
+	workflowJSON
+	Scopes        *[]string `json:"scopes"`
+	UnscopedScope string    `json:"unscopedScope,omitempty"`
+}
+
+// childFlowScopeIndex indexes every childFlow reference form — stable id
+// and display label — found in the given views' childFlows entities, so a
+// stored node's data.childFlow resolves to its child flow id regardless of
+// whether it carries the id (current model) or a legacy name.
+func childFlowScopeIndex(views ...map[string]any) map[string]string {
+	idx := map[string]string{}
+	for _, view := range views {
+		flows, _ := view["childFlows"].([]any)
+		for _, f := range flows {
+			m, ok := f.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if id == "" {
+				continue
+			}
+			idx[id] = id
+			if label, _ := m["label"].(string); label != "" {
+				idx[label] = id
+			}
+		}
+	}
+	return idx
+}
+
+func resolveChildFlowScope(ref string, idx map[string]string) string {
+	if ref == "" {
+		return ""
+	}
+	if id, ok := idx[ref]; ok {
+		return id
+	}
+	return ref
+}
+
+// scopedWorkflowMerge builds the merged document for a scoped save: only
+// the child entities owned by the requested scopes are replaced by the
+// incoming nodes/edges; everything else is carried over untouched. A
+// scope with no incoming nodes deletes that child flow's contents.
+func scopedWorkflowMerge(j workflowJSON, scopes []string, unscopedScope string, existing nodestore.WorkflowInterface) (nodestore.WorkflowInterface, error) {
+	idx := childFlowScopeIndex(j.View, existing.GetView())
+	scopeSet := map[string]bool{}
+	for _, s := range scopes {
+		scopeSet[s] = true
+		scopeSet[resolveChildFlowScope(s, idx)] = true
+	}
+	unscopedInScope := unscopedScope != "" && scopeSet[resolveChildFlowScope(unscopedScope, idx)]
+
+	const unscopedKey = "\x00unscoped"
+	nodeScope := func(n nodeJSON) string {
+		// type:"component" nodes ARE the child flow entity — their own
+		// id is the scope key.
+		if n.Type == "component" {
+			return n.ID
+		}
+		ref, _ := n.Data["childFlow"].(string)
+		if ref == "" {
+			return unscopedKey
+		}
+		return resolveChildFlowScope(ref, idx)
+	}
+	inScope := func(scope string) bool {
+		if scope == unscopedKey {
+			return unscopedInScope
+		}
+		return scopeSet[scope]
+	}
+
+	keptNodes := []nodeJSON{}
+	keptScopes := map[string]string{} // kept node id -> scope
+	droppedIDs := map[string]bool{}
+	for _, n := range existing.GetNodes() {
+		nj := nodeToJSON(n)
+		sc := nodeScope(nj)
+		if inScope(sc) {
+			droppedIDs[nj.ID] = true
+			continue
+		}
+		keptNodes = append(keptNodes, nj)
+		keptScopes[nj.ID] = sc
+	}
+	keptEdges := []edgeJSON{}
+	for _, e := range existing.GetEdges() {
+		ej := edgeToJSON(e)
+		// Drop wires touching a replaced node; keep everything else,
+		// including edges whose endpoints live in untouched scopes.
+		if droppedIDs[ej.Source] || droppedIDs[ej.Target] {
+			continue
+		}
+		keptEdges = append(keptEdges, ej)
+	}
+
+	// Every incoming node must belong to a requested scope — a scoped
+	// payload cannot smuggle edits into untouched child flows.
+	incomingScopes := map[string]string{}
+	for _, n := range j.Nodes {
+		sc := nodeScope(n)
+		if !inScope(sc) {
+			return nil, fmt.Errorf("node %s is outside the save scopes", n.ID)
+		}
+		if _, dup := keptScopes[n.ID]; dup {
+			return nil, fmt.Errorf("node %s collides with an out-of-scope node", n.ID)
+		}
+		incomingScopes[n.ID] = sc
+	}
+	allScopes := map[string]string{}
+	for id, sc := range keptScopes {
+		allScopes[id] = sc
+	}
+	for id, sc := range incomingScopes {
+		allScopes[id] = sc
+	}
+	for _, e := range j.Edges {
+		ss, okS := allScopes[e.Source]
+		ts, okT := allScopes[e.Target]
+		if !okS || !okT {
+			return nil, fmt.Errorf("edge %s references a node outside the save scopes", e.ID)
+		}
+		if ss != ts {
+			return nil, fmt.Errorf("edge %s crosses child flow scopes", e.ID)
+		}
+	}
+
+	j.Nodes = append(keptNodes, j.Nodes...)
+	j.Edges = append(keptEdges, j.Edges...)
+	return workflowFromJSON(j)
+}
+
 func (a *Api) updateWorkflow(w http.ResponseWriter, r *http.Request) {
-	var j workflowJSON
-	if err := bindJSON(r, &j); err != nil {
+	var req workflowUpdateRequest
+	if err := bindJSON(r, &req); err != nil {
 		respond(w, guapi.Error(err.Error()))
 		return
 	}
+	j := req.workflowJSON
 	if j.ID == "" {
 		respond(w, guapi.Error("workflow id is required"))
 		return
@@ -195,7 +346,14 @@ func (a *Api) updateWorkflow(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow not found"))
 		return
 	}
-	wf, err := workflowFromJSON(j)
+	var wf nodestore.WorkflowInterface
+	if req.Scopes == nil {
+		// Full-document replace (legacy clients and wholesale canvas
+		// operations: import, undo).
+		wf, err = workflowFromJSON(j)
+	} else {
+		wf, err = scopedWorkflowMerge(j, *req.Scopes, req.UnscopedScope, existing)
+	}
 	if err != nil {
 		respond(w, guapi.Error(err.Error()))
 		return

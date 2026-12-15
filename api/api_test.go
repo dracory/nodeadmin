@@ -442,6 +442,246 @@ func TestWorkflowUpdatePreservesDeployed(t *testing.T) {
 	}
 }
 
+/* ---- scoped (per-child-flow) workflow updates ---- */
+
+// seedScopedWorkflow persists a workflow whose nodes span two child
+// flows (id-keyed and one legacy label-keyed), a component definition,
+// and one node with no childFlow at all.
+func seedScopedWorkflow(t *testing.T, store nodestore.StoreInterface) {
+	t.Helper()
+	wf := nodestore.NewWorkflow("scoped").
+		SetID("wf-scoped").
+		SetView(map[string]any{
+			"childFlows": []any{
+				map[string]any{"id": "cf-a", "label": "Flow A"},
+				map[string]any{"id": "cf-b", "label": "Flow B"},
+			},
+		}).
+		SetNodes([]nodestore.NodeInterface{
+			nodestore.NewNode("a1", "junction").SetData(map[string]any{"childFlow": "cf-a", "name": "a1-old"}),
+			nodestore.NewNode("a2", "junction").SetData(map[string]any{"childFlow": "cf-a"}),
+			nodestore.NewNode("b1", "junction").SetData(map[string]any{"childFlow": "cf-b"}),
+			nodestore.NewNode("b2", "junction").SetData(map[string]any{"childFlow": "Flow B"}), // legacy label ref
+			nodestore.NewNode("u1", "junction").SetData(map[string]any{}),                      // no childFlow
+			nodestore.NewNode("def1", "component").SetData(map[string]any{"name": "comp"}),
+		}).
+		SetEdges([]nodestore.EdgeInterface{
+			nodestore.NewEdge("e-a", "a1", "a2"),
+			nodestore.NewEdge("e-b", "b1", "b2"),
+		})
+	if err := store.WorkflowCreate(context.Background(), wf); err != nil {
+		t.Fatalf("seed workflow: %v", err)
+	}
+}
+
+func workflowNodeIDs(t *testing.T, store nodestore.StoreInterface, id string) map[string]bool {
+	t.Helper()
+	wf, err := store.WorkflowFindByID(context.Background(), id)
+	if err != nil || wf == nil {
+		t.Fatalf("fetch workflow: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, n := range wf.GetNodes() {
+		ids[n.GetID()] = true
+	}
+	return ids
+}
+
+func workflowEdgePairs(t *testing.T, store nodestore.StoreInterface, id string) map[string]bool {
+	t.Helper()
+	wf, err := store.WorkflowFindByID(context.Background(), id)
+	if err != nil || wf == nil {
+		t.Fatalf("fetch workflow: %v", err)
+	}
+	pairs := map[string]bool{}
+	for _, e := range wf.GetEdges() {
+		pairs[e.GetSource()+"->"+e.GetTarget()] = true
+	}
+	return pairs
+}
+
+func scopedUpdateBody(scopes []string, nodes []map[string]interface{}, edges []map[string]interface{}) map[string]interface{} {
+	body := map[string]interface{}{
+		"id":    "wf-scoped",
+		"name":  "scoped",
+		"nodes": nodes,
+		"edges": edges,
+		"view": map[string]interface{}{
+			"childFlows": []interface{}{
+				map[string]interface{}{"id": "cf-a", "label": "Flow A"},
+				map[string]interface{}{"id": "cf-b", "label": "Flow B"},
+			},
+		},
+		"scopes": scopes,
+	}
+	return body
+}
+
+// TestWorkflowUpdateScopedReplace: saving one child flow replaces only
+// that flow's nodes/edges; every other scope — including component
+// definitions, legacy label-keyed nodes and unscoped nodes — survives.
+func TestWorkflowUpdateScopedReplace(t *testing.T) {
+	store := newTestStore(t)
+	a := New(store, nil)
+	seedScopedWorkflow(t, store)
+
+	env, _ := postAPI(t, a, "/api/workflow-update", scopedUpdateBody(
+		[]string{"cf-a"},
+		[]map[string]interface{}{
+			{"id": "a1", "type": "junction", "data": map[string]any{"childFlow": "cf-a", "name": "a1-new"}},
+			{"id": "a3", "type": "junction", "data": map[string]any{"childFlow": "cf-a"}},
+		},
+		[]map[string]interface{}{
+			{"id": "e-a3", "source": "a1", "target": "a3"},
+		},
+	))
+	apiData(t, env, "scoped update")
+
+	ids := workflowNodeIDs(t, store, "wf-scoped")
+	for _, want := range []string{"a1", "a3", "b1", "b2", "u1", "def1"} {
+		if !ids[want] {
+			t.Fatalf("node %s missing after scoped save: %v", want, ids)
+		}
+	}
+	if ids["a2"] {
+		t.Fatal("out-of-scope node a2 survived the cf-a replace")
+	}
+	edges := workflowEdgePairs(t, store, "wf-scoped")
+	if !edges["a1->a3"] || !edges["b1->b2"] {
+		t.Fatalf("edges = %v", edges)
+	}
+	if edges["a1->a2"] {
+		t.Fatal("edge into the replaced scope survived")
+	}
+
+	// The replaced node's data actually updated.
+	wf, _ := store.WorkflowFindByID(context.Background(), "wf-scoped")
+	for _, n := range wf.GetNodes() {
+		if n.GetID() == "a1" && n.GetData()["name"] != "a1-new" {
+			t.Fatalf("a1 data not updated: %v", n.GetData())
+		}
+	}
+}
+
+// TestWorkflowUpdateScopedDelete: a scope with zero incoming nodes
+// purges that child flow's stored nodes and edges.
+func TestWorkflowUpdateScopedDelete(t *testing.T) {
+	store := newTestStore(t)
+	a := New(store, nil)
+	seedScopedWorkflow(t, store)
+
+	env, _ := postAPI(t, a, "/api/workflow-update", scopedUpdateBody(
+		[]string{"cf-b"}, nil, nil,
+	))
+	apiData(t, env, "scoped delete")
+
+	ids := workflowNodeIDs(t, store, "wf-scoped")
+	for _, gone := range []string{"b1", "b2"} {
+		if ids[gone] {
+			t.Fatalf("node %s survived scope purge: %v", gone, ids)
+		}
+	}
+	for _, want := range []string{"a1", "a2", "u1", "def1"} {
+		if !ids[want] {
+			t.Fatalf("node %s wrongly purged: %v", want, ids)
+		}
+	}
+	edges := workflowEdgePairs(t, store, "wf-scoped")
+	if edges["b1->b2"] || !edges["a1->a2"] {
+		t.Fatalf("edges = %v", edges)
+	}
+}
+
+// TestWorkflowUpdateScopedUnscoped: nodes persisted before the
+// id-keyed childFlow model carry no data.childFlow; unscopedScope names
+// the child flow that owns them, so they purge with that scope.
+func TestWorkflowUpdateScopedUnscoped(t *testing.T) {
+	store := newTestStore(t)
+	a := New(store, nil)
+	seedScopedWorkflow(t, store)
+
+	body := scopedUpdateBody([]string{"cf-a"},
+		[]map[string]interface{}{
+			{"id": "a9", "type": "junction", "data": map[string]any{"childFlow": "cf-a"}},
+		}, nil)
+	body["unscopedScope"] = "cf-a"
+	env, _ := postAPI(t, a, "/api/workflow-update", body)
+	apiData(t, env, "scoped unscoped save")
+
+	ids := workflowNodeIDs(t, store, "wf-scoped")
+	if ids["u1"] {
+		t.Fatal("unscoped node survived the unscopedScope purge")
+	}
+	if !ids["a9"] || !ids["b1"] {
+		t.Fatalf("unexpected node set: %v", ids)
+	}
+}
+
+// TestWorkflowUpdateScopedComponent: type:"component" nodes scope by
+// their own id — saving the definition replaces it, saving a flow
+// leaves it alone.
+func TestWorkflowUpdateScopedComponent(t *testing.T) {
+	store := newTestStore(t)
+	a := New(store, nil)
+	seedScopedWorkflow(t, store)
+
+	// Replace the component definition via its own scope.
+	env, _ := postAPI(t, a, "/api/workflow-update", scopedUpdateBody(
+		[]string{"def1"},
+		[]map[string]interface{}{
+			{"id": "def1", "type": "component", "data": map[string]any{"name": "comp-v2"}},
+		}, nil,
+	))
+	apiData(t, env, "component scope save")
+
+	wf, _ := store.WorkflowFindByID(context.Background(), "wf-scoped")
+	var defName string
+	for _, n := range wf.GetNodes() {
+		if n.GetID() == "def1" {
+			defName, _ = n.GetData()["name"].(string)
+		}
+	}
+	if defName != "comp-v2" {
+		t.Fatalf("component def not replaced: name=%q", defName)
+	}
+	if ids := workflowNodeIDs(t, store, "wf-scoped"); !ids["a1"] || !ids["b1"] {
+		t.Fatalf("flow nodes damaged by component save: %v", ids)
+	}
+}
+
+// TestWorkflowUpdateScopedRejectsOutsideNodes: a scoped payload may not
+// carry nodes belonging to untouched child flows.
+func TestWorkflowUpdateScopedRejectsOutsideNodes(t *testing.T) {
+	store := newTestStore(t)
+	a := New(store, nil)
+	seedScopedWorkflow(t, store)
+
+	env, _ := postAPI(t, a, "/api/workflow-update", scopedUpdateBody(
+		[]string{"cf-a"},
+		[]map[string]interface{}{
+			{"id": "a1", "type": "junction", "data": map[string]any{"childFlow": "cf-b"}},
+		}, nil,
+	))
+	if env["status"] == "success" {
+		t.Fatal("out-of-scope node accepted")
+	}
+
+	// Cross-scope edge inside an otherwise valid payload.
+	env, _ = postAPI(t, a, "/api/workflow-update", scopedUpdateBody(
+		[]string{"cf-a"},
+		[]map[string]interface{}{
+			{"id": "a1", "type": "junction", "data": map[string]any{"childFlow": "cf-a"}},
+			{"id": "a3", "type": "junction", "data": map[string]any{"childFlow": "cf-a"}},
+		},
+		[]map[string]interface{}{
+			{"id": "e-x", "source": "a1", "target": "b1"},
+		},
+	))
+	if env["status"] == "success" {
+		t.Fatal("cross-scope edge accepted")
+	}
+}
+
 /* ---- lifecycle: start / stop / status ---- */
 
 func TestWorkflowStartStopStatus(t *testing.T) {
