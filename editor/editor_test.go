@@ -198,3 +198,43 @@ func TestEditorPageIncludesExpandedCodeEditor(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorComponentPortParity guards the Node-RED subflow-port parity
+// contract: componentIn/componentOut markers edit only a label (never a
+// raw JSON fallback, Disabled flag or per-node info), render as compact
+// grey ports, and inputLabels/outputLabels round-trip through
+// serializeComponentDefs/populateComponentDefFlow.
+func TestEditorComponentPortParity(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{
+		"editingIsComponentPort",
+		"nodePortLabelInput",
+		"v-model=\"editingNodePortLabel\"",
+		// JSON fallback and info panel are excluded for port markers
+		`v-else-if="!editingIsComponentPort"`,
+		"component-port",
+	} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing port parity markup %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{
+		"editingNodePortLabel",
+		"portLabel",
+		"inputLabels",
+		"outputLabels",
+		"portLabelAt",
+		"componentDefExtras",
+		"component-port",
+	} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing port parity logic %q", needle)
+		}
+	}
+}

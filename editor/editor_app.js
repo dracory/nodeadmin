@@ -82,6 +82,7 @@ function initEditorApp() {
                 editingNodeType: '',
                 editingNodeName: '',
                 editingNodeDisabled: false, // node.data.d (Node-RED disabled flag)
+                editingNodePortLabel: '', // component port label (definition inputLabels/outputLabels)
                 editingNodeData: '{}',
                 editingNodeDataError: '',
                 editingNodeSchema: null, // fetched JSON schema for the editing node's type (null = JSON fallback)
@@ -134,6 +135,12 @@ function initEditorApp() {
                 // child flow envelope merged into this workflow.
                 flowImportJson: '',
                 flowImportError: '',
+                // Component definition metadata that is not represented by
+                // the canvas childFlow itself (Node-RED color/icon/meta/status
+                // and any future template keys). Keyed by canvas child flow
+                // name and merged back in serializeComponentDefs so saving a
+                // component does not silently drop imported definition data.
+                componentDefExtras: {},
                 // Component definitions are canvas childFlows now: each
                 // type:"component" node of the workflow materializes as a
                 // role:"component" child flow (component_child_flow_tree) edited in
@@ -490,6 +497,11 @@ function initEditorApp() {
                 const t = this.findType(this.editingNodeType);
                 const raw = (t && t.name) || this.editingNodeType || 'node';
                 return raw.replace(/\w+/g, w => w.charAt(0).toUpperCase() + w.slice(1));
+            },
+
+            /** True while the properties modal edits a component port marker. */
+            editingIsComponentPort() {
+                return isComponentPortClass(this.editingNodeType);
             },
 
             /**
@@ -1318,6 +1330,7 @@ function initEditorApp() {
                 this.suppressHistory = true;
                 try {
                     this.resetChildFlows();
+                    this.componentDefExtras = {};
                     this.drawflowToBackend = {};
                     this.backendToDrawflow = {};
 
@@ -1553,7 +1566,24 @@ function initEditorApp() {
                         env: Array.isArray(data.env) ? data.env : []
                     });
                 }
+                const canvasKeys = { name: 1, in: 1, out: 1, env: 1, nodes: 1, edges: 1 };
+                const extras = {};
+                Object.keys(data).forEach(k => {
+                    if (!canvasKeys[k]) extras[k] = data[k];
+                });
+                this.componentDefExtras[key] = extras;
                 return key;
+            },
+
+            /**
+             * Node-RED port labels are stored on the definition as
+             * inputLabels/outputLabels. Arrays are the normal form; a
+             * string labels the first port (Node-RED's single-label shorthand).
+             */
+            portLabelAt(labels, index) {
+                if (Array.isArray(labels)) return String(labels[index] || '');
+                if (index === 0 && typeof labels === 'string') return labels;
+                return '';
             },
 
             /**
@@ -1609,13 +1639,19 @@ function initEditorApp() {
                     idMap['__in_' + i] = this.addNode(
                         'componentIn', 'input ' + (i + 1),
                         portX(p, 40), portY(p, 40 + i * 60),
-                        { name: 'input ' + (i + 1), portIndex: i });
+                        {
+                            name: 'input ' + (i + 1), portIndex: i,
+                            portLabel: this.portLabelAt(data.inputLabels, i)
+                        });
                 });
                 outs.forEach((p, i) => {
                     idMap['__out_' + i] = this.addNode(
                         'componentOut', 'output ' + (i + 1),
                         portX(p, 400), portY(p, 40 + i * 60),
-                        { name: 'output ' + (i + 1), portIndex: i });
+                        {
+                            name: 'output ' + (i + 1), portIndex: i,
+                            portLabel: this.portLabelAt(data.outputLabels, i)
+                        });
                 });
 
                 const connect = (srcId, dstId, srcKey, dstKey) => {
@@ -1877,18 +1913,32 @@ function initEditorApp() {
                         wires: outWires[m.id] || []
                     }));
 
+                    // Node-RED port labels round-trip through the markers'
+                    // data.portLabel. The arrays are emitted in port order
+                    // only when at least one label is set — empty labels
+                    // are positional padding, matching Node-RED's form.
+                    const inLabels = markers.in.map(m => String((m.node.data || {}).portLabel || ''));
+                    const outLabels = markers.out.map(m => String((m.node.data || {}).portLabel || ''));
+
+                    const extras = this.componentDefExtras[name] || {};
+                    const data = Object.assign({}, extras, {
+                        name: meta.label || name,
+                        in: inPorts,
+                        out: outPorts,
+                        env: Array.isArray(meta.env) ? meta.env : [],
+                        nodes: nodes,
+                        edges: edges
+                    });
+                    if (inLabels.some(l => l !== '')) data.inputLabels = inLabels;
+                    else delete data.inputLabels;
+                    if (outLabels.some(l => l !== '')) data.outputLabels = outLabels;
+                    else delete data.outputLabels;
+
                     defs.push({
                         id: String(meta.id || name),
                         type: 'component',
                         position: { x: 0, y: 0 },
-                        data: {
-                            name: meta.label || name,
-                            in: inPorts,
-                            out: outPorts,
-                            env: Array.isArray(meta.env) ? meta.env : [],
-                            nodes: nodes,
-                            edges: edges
-                        }
+                        data: data
                     });
                 });
                 return defs;
@@ -2251,7 +2301,19 @@ function initEditorApp() {
                            </button>
                        </div>`
                     : '';
-                const html = `
+                // Component port markers render as compact Node-RED-style
+                // grey ports: a number badge plus the optional label, no
+                // node card chrome (header/body/type).
+                let html;
+                if (isComponentPortClass(type.id)) {
+                    const portNo = (typeof nodeData.portIndex === 'number' ? nodeData.portIndex : 0) + 1;
+                    html = `
+                    <div class="component-port ${type.id}">
+                        <span class="port-number">${portNo}</span>
+                        <span class="port-label">${this.escapeHtml(nodeData.portLabel || '')}</span>
+                    </div>`;
+                } else {
+                    html = `
                     <div class="flow-node ${type.id}${known ? '' : ' flow-node-unknown'}">
                         <div class="node-header" style="background:${type.color}">${this.escapeHtml(nodeData.name)}</div>
                         <div class="node-body">
@@ -2261,6 +2323,7 @@ function initEditorApp() {
                             ${queueBits}
                         </div>
                     </div>`;
+                }
                 return this.editor.addNode(nodeData.name, type.inputs, outputCount, x, y, type.id, nodeData, html, false);
             },
 
@@ -2274,6 +2337,8 @@ function initEditorApp() {
                 if (header) header.textContent = data.name;
                 const summaryEl = el.querySelector('.node-summary');
                 if (summaryEl) summaryEl.innerHTML = this.nodeSummary(data);
+                const portLabel = el.querySelector('.component-port .port-label');
+                if (portLabel) portLabel.textContent = String((data && data.portLabel) || '');
                 this.refreshOutputLabels(nodeId);
             },
 
@@ -2916,6 +2981,7 @@ function initEditorApp() {
                         env: []
                     });
                 }
+                this.componentDefExtras[key] = {};
                 this.editor.changeModule(key);
                 const inId = this.addNode('componentIn', 'input 1', 40, 40,
                     { name: 'input 1', portIndex: 0 });
@@ -3805,6 +3871,7 @@ function initEditorApp() {
                 this.editingNodeType = node.data.type || node.name;
                 this.editingNodeName = node.data.name || node.name;
                 this.editingNodeDisabled = this.isNodeDisabledData(node.data);
+                this.editingNodePortLabel = String((node.data || {}).portLabel || '');
                 this.editingNodeData = JSON.stringify(node.data, null, 2);
                 this.editingNodeDataError = '';
                 this.editingNodeSchema = null;
@@ -3823,6 +3890,14 @@ function initEditorApp() {
                 this.expandedCodeModeValue = '';
                 this.expandedCodeEditorOk = false;
                 bootstrap.Modal.getOrCreateInstance(this.$refs.nodePropsModal).show();
+
+                // Component port markers are not schema-driven nodes: in
+                // Node-RED the subflow in/out edit surface is just the
+                // port label. No schema fetch, no raw-JSON fallback.
+                if (isComponentPortClass(this.editingNodeType)) {
+                    this.editingNodeSchemaLoading = false;
+                    return;
+                }
 
                 // Try to fetch a JSON schema to drive a generated form;
                 // on failure the modal falls back to the raw JSON textarea.
@@ -3851,6 +3926,22 @@ function initEditorApp() {
              * Persist edited node properties back into the Drawflow node
              */
             saveNodeProperties() {
+                // Component port markers: the only editable property is
+                // the port label (stored per-marker in data.portLabel and
+                // serialized into the definition's inputLabels/outputLabels).
+                if (isComponentPortClass(this.editingNodeType)) {
+                    const portNode = this.editor.getNodeFromId(this.editingNodeId);
+                    const data = Object.assign({}, (portNode && portNode.data) || {});
+                    const label = String(this.editingNodePortLabel || '').trim();
+                    if (label) data.portLabel = label;
+                    else delete data.portLabel;
+                    this.editor.updateNodeDataFromId(this.editingNodeId, data);
+                    this.refreshNodeDom(this.editingNodeId, data);
+                    this.markFlowDirty();
+                    this.pushHistory();
+                    bootstrap.Modal.getInstance(this.$refs.nodePropsModal).hide();
+                    return;
+                }
                 let data;
                 if (this.editingNodeSchema) {
                     // Flush live CodeMirror buffers into the form before

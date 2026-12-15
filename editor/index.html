@@ -417,6 +417,40 @@
             white-space: nowrap;
             pointer-events: none;
         }
+        /* Component port markers (componentIn/componentOut): compact
+           Node-RED-style grey port objects — number badge + optional
+           label — not full node cards. */
+        #drawflow .drawflow-node.componentIn,
+        #drawflow .drawflow-node.componentOut {
+            min-width: 0;
+            width: auto;
+            border: 1px solid #999;
+            border-radius: 3px;
+            background: #f4f4f4;
+        }
+        .component-port {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            font-size: .8rem;
+            color: #444;
+            white-space: nowrap;
+        }
+        .component-port .port-number {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 18px;
+            height: 18px;
+            padding: 0 4px;
+            border-radius: 3px;
+            background: #7e8ba0;
+            color: #fff;
+            font-size: .7rem;
+            font-weight: 600;
+        }
+        .component-port .port-label:empty { display: none; }
         /* Transient toast feedback */
         .flow-toast {
             position: fixed;
@@ -1427,6 +1461,19 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <!-- Component port markers (Node-RED subflow in/out
+                         parity): the only editable property is the port
+                         label. No name, disabled flag, raw JSON or info. -->
+                    <div v-if="editingIsComponentPort" class="mb-3">
+                        <label class="form-label">Label</label>
+                        <input type="text" class="form-control" id="nodePortLabelInput"
+                               v-model="editingNodePortLabel"
+                               placeholder="Optional port label">
+                        <small class="form-text text-muted">
+                            Shown on the port and on nodes using this component.
+                        </small>
+                    </div>
+                    <template v-if="!editingIsComponentPort">
                     <div class="mb-3">
                         <label class="form-label">Name</label>
                         <input type="text" class="form-control" v-model="editingNodeName">
@@ -1439,6 +1486,7 @@
                             <small class="text-muted">— node deploys inert; messages pass through unchanged</small>
                         </label>
                     </div>
+                    </template>
                     <!-- Schema-driven form -->
                     <template v-if="editingNodeSchema">
                         <div v-for="field in editingNodeSchemaFields" :key="field.key" class="mb-3"
@@ -1633,8 +1681,9 @@
                     <div v-else-if="editingNodeSchemaLoading" class="py-4 text-center text-muted">
                         Loading node options…
                     </div>
-                    <!-- Fallback: raw JSON editing when no schema is available -->
-                    <div v-else class="mb-0">
+                    <!-- Fallback: raw JSON editing when no schema is available
+                         (never for component port markers) -->
+                    <div v-else-if="!editingIsComponentPort" class="mb-0">
                         <label class="form-label">Data (JSON)</label>
                         <small class="form-text text-warning d-block mb-1">
                             Schema-driven form unavailable; edit the raw configuration JSON. Check the browser console for details.
@@ -1644,8 +1693,9 @@
                         <div class="invalid-feedback">{{ editingNodeDataError }}</div>
                     </div>
                     <!-- Node-RED-style info: per-node markdown notes shown
-                         in the properties panel and stored in node.data -->
-                    <div class="mb-0">
+                         in the properties panel and stored in node.data
+                         (not applicable to component port markers) -->
+                    <div class="mb-0" v-if="!editingIsComponentPort">
                         <label class="form-label">Info <small class="text-muted">(markdown)</small></label>
                         <textarea class="form-control" rows="3" v-model="editingNodeInfo"
                                   placeholder="Optional notes about this node (markdown supported)"></textarea>
