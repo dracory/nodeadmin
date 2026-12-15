@@ -84,8 +84,8 @@ func navLink(item navItem, active string) *hb.Tag {
 	return l
 }
 
-// Navbar renders the application top bar: the mono brand mark with
-// the signal-red flow dot and, on the right, the Bootlegance theme
+// Navbar renders the application top bar: the mono brand mark and,
+// on the right, the Bootlegance theme
 // switcher dropdown — mode (light/dark/auto), theme picker and
 // font-size controls. Section navigation lives in SectionNav (the
 // "NODES ›" pill strip emitted inside each page's <main>). The page
@@ -146,7 +146,7 @@ func Navbar(r *http.Request, store nodestore.StoreInterface) hb.TagInterface {
 			hb.Hyperlink().
 				Class("na-brand text-body").
 				Href(NodeAdminURL(r)).
-				HTML(`<span class="flow-dot"></span>nodeadmin`),
+				HTML(`nodeadmin`),
 			hb.Div().
 				Class("ms-auto d-flex align-items-center gap-2").
 				Child(themeDropdown),

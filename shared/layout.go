@@ -48,14 +48,6 @@ const SkinCSS = `:root {
 	letter-spacing: .5px;
 	text-decoration: none;
 }
-.na-brand .flow-dot {
-	display: inline-block;
-	width: .55em; height: .55em;
-	border-radius: 50%;
-	background: var(--na-accent);
-	margin-right: .35em;
-	box-shadow: 0 0 8px var(--na-accent);
-}
 /* quick nav pill strip */
 .na-quicknav {
 	font-family: "IBM Plex Mono", monospace;
