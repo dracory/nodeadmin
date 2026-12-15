@@ -57,7 +57,7 @@ func TestEditorInjectSchemaForm(t *testing.T) {
 	require.Less(t, indexOfString(order, "randomMin"), indexOfString(order, "randomMax"), "minimum before maximum")
 
 	var renderedLabels []string
-	require.NoError(t, eval(page, `Array.from(document.querySelectorAll('#nodePropsModal .modal-body > div.mb-3')).map(r => {
+	require.NoError(t, eval(page, `Array.from(document.querySelectorAll('#nodePropsModal .modal-body div.mb-3')).map(r => {
 		const label = r.querySelector(':scope > label.form-label');
 		return label ? label.textContent.trim() : '';
 	})`, &renderedLabels))
@@ -70,7 +70,7 @@ func TestEditorInjectSchemaForm(t *testing.T) {
 		Rich         bool     `json:"rich"`
 	}
 	require.NoError(t, eval(page, `(function(){
-		const rows = Array.from(document.querySelectorAll('#nodePropsModal .modal-body > div.mb-3'));
+		const rows = Array.from(document.querySelectorAll('#nodePropsModal .modal-body div.mb-3'));
 		const row = rows.find(r => {
 			const label = r.querySelector(':scope > label.form-label');
 			return label && label.textContent.trim().indexOf('Payload Type') === 0;
@@ -89,7 +89,7 @@ func TestEditorInjectSchemaForm(t *testing.T) {
 	require.Contains(t, presentation.Labels, "random decimal")
 	require.Contains(t, presentation.Descriptions, "Generate a whole number between Minimum and Maximum, inclusive")
 
-	visibleLabels := `Array.from(document.querySelectorAll('#nodePropsModal .modal-body > div.mb-3')).filter(r => !!(r.offsetWidth || r.offsetHeight || r.getClientRects().length)).map(r => { const label = r.querySelector(':scope > label.form-label'); return label ? label.textContent.trim() : ''; })`
+	visibleLabels := `Array.from(document.querySelectorAll('#nodePropsModal .modal-body div.mb-3')).filter(r => !!(r.offsetWidth || r.offsetHeight || r.getClientRects().length)).map(r => { const label = r.querySelector(':scope > label.form-label'); return label ? label.textContent.trim() : ''; })`
 	waitExpr(t, page, `(function(){
 		const visible = `+visibleLabels+`;
 		return visible.indexOf('Payload') !== -1;
@@ -118,7 +118,7 @@ func TestEditorInjectSchemaForm(t *testing.T) {
 
 	var inputTypes map[string]map[string]string
 	require.NoError(t, eval(page, `(function(){
-		const rows = Array.from(document.querySelectorAll('#nodePropsModal .modal-body > div.mb-3'));
+		const rows = Array.from(document.querySelectorAll('#nodePropsModal .modal-body div.mb-3'));
 		const out = {};
 		rows.forEach(r => {
 			const label = r.querySelector(':scope > label.form-label');
