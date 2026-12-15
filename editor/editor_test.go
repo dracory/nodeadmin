@@ -291,10 +291,13 @@ func TestEditorNodeCardDeclutter(t *testing.T) {
 	if strings.Contains(js, "Type: ${") {
 		t.Fatalf("node card still renders the type row")
 	}
-	for _, needle := range []string{"childFlow: 1", "childFlowName: 1", "portIndex: 1", "DrawflowNodeCard.cardHTML"} {
-		if !strings.Contains(js, needle) {
-			t.Fatalf("editor app script missing declutter logic %q", needle)
-		}
+	// Cards are icon + label only: the config summary line was removed
+	// per owner directive, so no summary builder may exist at all.
+	if strings.Contains(js, "nodeSummary") {
+		t.Fatalf("node card summary logic is back — cards must stay icon + label only")
+	}
+	if !strings.Contains(js, "DrawflowNodeCard.cardHTML") {
+		t.Fatalf("editor app script missing card rendering delegation")
 	}
 }
 
@@ -318,5 +321,17 @@ func TestEditorMinimapToggle(t *testing.T) {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("editor app script missing minimap toggle logic %q", needle)
 		}
+	}
+}
+
+// TestEditorSnapGrid guards the Node-RED grid parity feature: the
+// editor activates the floweditor snap grid (20px, Node-RED default),
+// which both snaps dragged nodes and renders the dotted backdrop.
+func TestEditorSnapGrid(t *testing.T) {
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	if !strings.Contains(js, "snap_grid = 20") {
+		t.Fatalf("editor does not activate the snap grid")
 	}
 }

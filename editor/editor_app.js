@@ -382,6 +382,9 @@ function initEditorApp() {
             // never reaches connectionCreated/history.
             this.editor.connection_validator = info => this.validateNewConnection(info);
             this.editor.start();
+            // Snap grid (Node-RED default 20px): nodes snap while dragged
+            // and the dotted canvas backdrop shows what they snap to.
+            this.editor.snap_grid = 20;
             // Minimap: floweditor's DrawflowMinimap addon owns rendering
             // and redraw subscriptions; the app only wires visibility.
             if (typeof DrawflowMinimap !== 'undefined') {
