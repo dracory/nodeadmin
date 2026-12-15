@@ -358,6 +358,13 @@
             border-color: #0d6efd;
             box-shadow: 0 0 0 2px rgba(13, 110, 253, .25);
         }
+        /* Icon-only nodes (label hidden via the Appearance tab) collapse
+           to the icon width — needs ID-level specificity to beat the
+           min-width above. */
+        #drawflow .drawflow-node:has(.flow-node.label-hidden) {
+            min-width: 0;
+            width: auto;
+        }
         /* Node card, component port and output-label styles moved to
            floweditor's drawflow.min.css with the nodecard helper bundle.
            Legacy fallback header colors stay consumer-side. */
