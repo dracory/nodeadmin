@@ -819,6 +819,31 @@ function initEditorApp() {
             },
 
             /**
+             * Read a fetch response as the {status, data, message} envelope.
+             * Gateway/proxy failures (502/504, HTML error pages, empty bodies)
+             * are not JSON — surface the HTTP status instead of letting
+             * res.json() throw a cryptic parse error.
+             */
+            async apiEnvelope(res) {
+                const text = await res.text();
+                let envelope = null;
+                try {
+                    envelope = text ? JSON.parse(text) : null;
+                } catch (e) {
+                    envelope = null;
+                }
+                if (!envelope || typeof envelope !== 'object') {
+                    const detail = text ? text.slice(0, 120).replace(/\s+/g, ' ').trim() : '';
+                    const suffix = detail ? ' — ' + detail : '';
+                    throw new Error('Request failed: ' + res.status + ' ' + res.statusText + suffix);
+                }
+                if (!res.ok || envelope.status !== 'success') {
+                    throw new Error(envelope.message || ('Request failed: ' + res.status + ' ' + res.statusText));
+                }
+                return envelope.data || {};
+            },
+
+            /**
              * POST to the JSON API and unwrap the {status, data, message} envelope
              */
             async api(path, body) {
@@ -827,11 +852,7 @@ function initEditorApp() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body || {})
                 });
-                const envelope = await res.json();
-                if (!res.ok || envelope.status !== 'success') {
-                    throw new Error(envelope.message || ('Request failed: ' + res.status));
-                }
-                return envelope.data || {};
+                return this.apiEnvelope(res);
             },
 
             /**
@@ -840,11 +861,7 @@ function initEditorApp() {
              */
             async apiGet(path) {
                 const res = await fetch(path, { headers: { 'Accept': 'application/json' } });
-                const envelope = await res.json();
-                if (!res.ok || envelope.status !== 'success') {
-                    throw new Error(envelope.message || ('Request failed: ' + res.status));
-                }
-                return envelope.data || {};
+                return this.apiEnvelope(res);
             },
 
             /**
