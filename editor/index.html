@@ -451,6 +451,38 @@
             font-weight: 600;
         }
         .component-port .port-label:empty { display: none; }
+        /* Node-RED appearance parity: header icon + hidden-label compact node */
+        .flow-node .node-header .node-icon {
+            margin-right: 6px;
+            opacity: .9;
+        }
+        .flow-node.label-hidden .node-header .node-icon { margin-right: 0; }
+        .flow-node.label-hidden .node-label { display: none; }
+        .flow-node.label-hidden .node-header { text-align: center; }
+        /* Appearance tab icon picker grid */
+        .icon-picker-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+            gap: 2px;
+            max-height: 180px;
+            overflow-y: auto;
+        }
+        .icon-picker-grid .icon-choice {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 32px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--bs-body-color);
+            font-size: .95rem;
+        }
+        .icon-picker-grid .icon-choice:hover { background: var(--bs-tertiary-bg); }
+        .icon-picker-grid .icon-choice.active {
+            border-color: #0d6efd;
+            background: rgba(13, 110, 253, .12);
+        }
         /* Transient toast feedback */
         .flow-toast {
             position: fixed;
@@ -1461,6 +1493,56 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <!-- Node-RED-style tabs: Properties / Appearance.
+                         Component port markers get neither — their only
+                         editable property is the port label. -->
+                    <ul class="nav nav-tabs mb-3" v-if="!editingIsComponentPort">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link"
+                                    :class="{ active: editingNodeTab === 'properties' }"
+                                    @click="editingNodeTab = 'properties'">Properties</button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link appearance-tab-link"
+                                    :class="{ active: editingNodeTab === 'appearance' }"
+                                    @click="editingNodeTab = 'appearance'">Appearance</button>
+                        </li>
+                    </ul>
+                    <!-- Appearance tab: label visibility + icon picker.
+                         Node-RED persists these as node props "l" and
+                         "icon". -->
+                    <div v-if="!editingIsComponentPort" v-show="editingNodeTab === 'appearance'">
+                        <div class="mb-3 form-check">
+                            <input type="checkbox" class="form-check-input" id="nodeShowLabelCheck"
+                                   v-model="editingNodeShowLabel">
+                            <label class="form-check-label" for="nodeShowLabelCheck">
+                                Show label
+                                <small class="text-muted">— hide it to collapse the node to its icon</small>
+                            </label>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Icon</label>
+                            <input type="text" class="form-control form-control-sm mb-2"
+                                   v-model="iconFilter" placeholder="Filter icons…">
+                            <div class="icon-picker-grid border rounded p-2">
+                                <button type="button" class="icon-choice"
+                                        :class="{ active: !editingNodeIcon }"
+                                        title="Default icon"
+                                        @click="editingNodeIcon = ''">
+                                    <i class="fas fa-ban text-muted"></i>
+                                </button>
+                                <button type="button" v-for="ic in filteredIconChoices" :key="ic"
+                                        class="icon-choice" :class="{ active: editingNodeIcon === ic }"
+                                        :title="ic" @click="editingNodeIcon = ic">
+                                    <i class="fas" :class="'fa-' + ic"></i>
+                                </button>
+                            </div>
+                            <small class="form-text text-muted">
+                                Pick a custom icon or leave the type default.
+                            </small>
+                        </div>
+                    </div>
+                    <div v-show="editingNodeTab === 'properties' || editingIsComponentPort">
                     <!-- Component port markers (Node-RED subflow in/out
                          parity): the only editable property is the port
                          label. No name, disabled flag, raw JSON or info. -->
@@ -1702,6 +1784,7 @@
                         <div v-if="editingNodeInfo && editingNodeInfo.trim()"
                              class="border rounded p-2 mt-2 small node-info-preview"
                              v-html="renderMarkdown(editingNodeInfo)"></div>
+                    </div>
                     </div>
                 </div>
                 <div class="modal-footer">

@@ -58,6 +58,47 @@ function isComponentPortClass(cls) {
     return cls === 'componentIn' || cls === 'componentOut';
 }
 
+/**
+ * Icon choices for the Appearance tab picker (Node-RED parity). Font
+ * Awesome 6 solid names without the fa- prefix — the same icon font the
+ * palette already uses. Node-RED's own picker shows the module icon
+ * plus a curated grid; the filter input covers the long tail.
+ */
+const ICON_CHOICES = [
+    'bolt', 'play', 'stop', 'pause', 'clock', 'timer', 'bell', 'envelope',
+    'paper-plane', 'inbox', 'database', 'server', 'cloud', 'globe', 'link',
+    'unlink', 'plug', 'wifi', 'satellite-dish', 'file', 'file-lines', 'folder',
+    'folder-open', 'download', 'upload', 'save', 'print', 'camera', 'image',
+    'video', 'music', 'microphone', 'phone', 'comment', 'comments', 'user',
+    'users', 'user-gear', 'key', 'lock', 'unlock', 'shield', 'eye', 'gear',
+    'gears', 'wrench', 'screwdriver-wrench', 'hammer', 'toolbox', 'code',
+    'terminal', 'bug', 'robot', 'brain', 'microchip', 'memory', 'hdd',
+    'chart-line', 'chart-bar', 'chart-pie', 'gauge', 'calculator', 'calendar',
+    'map', 'location-dot', 'compass', 'flag', 'star', 'heart', 'check',
+    'xmark', 'plus', 'minus', 'filter', 'search', 'list', 'table', 'sort',
+    'random', 'repeat', 'arrows-rotate', 'rotate', 'sync', 'exchange',
+    'arrow-right', 'arrow-left', 'arrow-up', 'arrow-down', 'share', 'copy',
+    'paste', 'cut', 'trash', 'edit', 'pen', 'book', 'bookmark', 'tag',
+    'tags', 'cube', 'cubes', 'box', 'boxes', 'truck', 'car', 'home',
+    'building', 'industry', 'lightbulb', 'fire', 'water', 'leaf', 'sun',
+    'moon', 'temperature-high', 'fan', 'power-off', 'circle-info', 'question',
+    'triangle-exclamation', 'circle-exclamation', 'ban', 'circle-check'
+];
+
+/**
+ * Normalize a stored icon reference to a Font Awesome class suffix.
+ * Font Awesome 6 keeps the renamed FA4/5 names as aliases, so legacy
+ * Node-RED imports (sign-in-alt, cog, …) render without translation.
+ */
+function normalizeIconName(icon) {
+    let v = String(icon || '').trim();
+    if (!v) return '';
+    // Node-RED stores font-awesome icons as "font-awesome/fa-<name>"
+    v = v.replace(/^font-awesome\//, '');
+    v = v.replace(/^fa-/, '');
+    return v;
+}
+
 function initEditorApp() {
     const { createApp } = Vue;
 
@@ -83,6 +124,13 @@ function initEditorApp() {
                 editingNodeName: '',
                 editingNodeDisabled: false, // node.data.d (Node-RED disabled flag)
                 editingNodePortLabel: '', // component port label (definition inputLabels/outputLabels)
+                // Appearance tab (Node-RED parity): active modal tab,
+                // label visibility (node.data.l) and custom icon
+                // (node.data.icon), plus the icon-picker filter text.
+                editingNodeTab: 'properties',
+                editingNodeShowLabel: true,
+                editingNodeIcon: '',
+                iconFilter: '',
                 editingNodeData: '{}',
                 editingNodeDataError: '',
                 editingNodeSchema: null, // fetched JSON schema for the editing node's type (null = JSON fallback)
@@ -502,6 +550,13 @@ function initEditorApp() {
             /** True while the properties modal edits a component port marker. */
             editingIsComponentPort() {
                 return isComponentPortClass(this.editingNodeType);
+            },
+
+            /** Icon picker choices filtered by the search box. */
+            filteredIconChoices() {
+                const q = String(this.iconFilter || '').trim().toLowerCase();
+                if (!q) return ICON_CHOICES;
+                return ICON_CHOICES.filter(i => i.indexOf(q) !== -1);
             },
 
             /**
@@ -2313,18 +2368,31 @@ function initEditorApp() {
                         <span class="port-label">${this.escapeHtml(nodeData.portLabel || '')}</span>
                     </div>`;
                 } else {
-                    html = `
-                    <div class="flow-node ${type.id}${known ? '' : ' flow-node-unknown'}">
-                        <div class="node-header" style="background:${type.color}">${this.escapeHtml(nodeData.name)}</div>
+                    html = this.nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits);
+                }
+                return this.editor.addNode(nodeData.name, type.inputs, outputCount, x, y, type.id, nodeData, html, false);
+            },
+
+            /**
+             * Node card HTML. Node-RED appearance parity: the header shows
+             * the node's icon — custom (data.icon) when set, otherwise the
+             * type default — and data.l === false hides the label text,
+             * collapsing the card to a compact icon-only node.
+             */
+            nodeCardHtml(type, nodeData, known, summary, fireButton, queueBits) {
+                const iconName = normalizeIconName(nodeData.icon) || normalizeIconName(type.icon);
+                const iconHtml = iconName ? `<i class="fas fa-${iconName} node-icon"></i>` : '';
+                const hideLabel = nodeData.l === false;
+                return `
+                    <div class="flow-node ${type.id}${known ? '' : ' flow-node-unknown'}${hideLabel ? ' label-hidden' : ''}">
+                        <div class="node-header" style="background:${type.color}">${iconHtml}<span class="node-label">${this.escapeHtml(nodeData.name)}</span></div>
                         <div class="node-body">
                             <div>Type: ${this.escapeHtml(type.id)}${known ? '' : ' <span class="badge text-bg-secondary">unknown</span>'}</div>
                             <div class="node-summary">${summary}</div>
-                            ${fireButton}
-                            ${queueBits}
+                            ${fireButton || ''}
+                            ${queueBits || ''}
                         </div>
                     </div>`;
-                }
-                return this.editor.addNode(nodeData.name, type.inputs, outputCount, x, y, type.id, nodeData, html, false);
             },
 
             /**
@@ -2333,8 +2401,15 @@ function initEditorApp() {
             refreshNodeDom(nodeId, data) {
                 const el = document.getElementById('node-' + nodeId);
                 if (!el) return;
+                const flowNode = el.querySelector('.flow-node');
+                const type = this.findType((data && data.type) || '') || {};
+                const iconName = normalizeIconName((data && data.icon) || '') || normalizeIconName(type.icon || '');
                 const header = el.querySelector('.node-header');
-                if (header) header.textContent = data.name;
+                if (header) {
+                    header.innerHTML = (iconName ? `<i class="fas fa-${iconName} node-icon"></i>` : '') +
+                        `<span class="node-label">${this.escapeHtml((data && data.name) || '')}</span>`;
+                }
+                if (flowNode) flowNode.classList.toggle('label-hidden', (data && data.l) === false);
                 const summaryEl = el.querySelector('.node-summary');
                 if (summaryEl) summaryEl.innerHTML = this.nodeSummary(data);
                 const portLabel = el.querySelector('.component-port .port-label');
@@ -3872,6 +3947,12 @@ function initEditorApp() {
                 this.editingNodeName = node.data.name || node.name;
                 this.editingNodeDisabled = this.isNodeDisabledData(node.data);
                 this.editingNodePortLabel = String((node.data || {}).portLabel || '');
+                // Node-RED appearance props: l === false hides the label
+                // (absent/true shows it); icon overrides the type default.
+                this.editingNodeShowLabel = node.data.l !== false;
+                this.editingNodeIcon = normalizeIconName(node.data.icon);
+                this.editingNodeTab = 'properties';
+                this.iconFilter = '';
                 this.editingNodeData = JSON.stringify(node.data, null, 2);
                 this.editingNodeDataError = '';
                 this.editingNodeSchema = null;
@@ -3994,6 +4075,19 @@ function initEditorApp() {
                 }
                 data.name = this.editingNodeName;
                 data.type = this.editingNodeType;
+                // Node-RED appearance props: "l" is only present when the
+                // label is hidden; "icon" only when a custom icon is set.
+                if (this.editingNodeShowLabel) {
+                    delete data.l;
+                } else {
+                    data.l = false;
+                }
+                const icon = normalizeIconName(this.editingNodeIcon);
+                if (icon) {
+                    data.icon = icon;
+                } else {
+                    delete data.icon;
+                }
                 // Node-RED "d": true disables the node; the flag is
                 // removed entirely when re-enabled.
                 if (this.editingNodeDisabled) {

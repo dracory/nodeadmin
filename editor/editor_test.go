@@ -238,3 +238,43 @@ func TestEditorComponentPortParity(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorNodeAppearance guards the Node-RED Appearance-tab parity
+// contract: the node properties modal carries Properties/Appearance
+// tabs, label visibility (node.data.l) and a custom icon picker
+// (node.data.icon) using Node-RED-compatible keys, and the canvas
+// renders header icons plus label-hidden compact nodes.
+func TestEditorNodeAppearance(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{
+		"appearance-tab-link",
+		"nodeShowLabelCheck",
+		"icon-picker-grid",
+		"filteredIconChoices",
+		"label-hidden",
+		"node-icon",
+	} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing appearance markup %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{
+		"editingNodeShowLabel",
+		"editingNodeIcon",
+		"normalizeIconName",
+		"ICON_CHOICES",
+		"data.l = false",
+		"label-hidden",
+		"nodeCardHtml",
+	} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing appearance logic %q", needle)
+		}
+	}
+}
