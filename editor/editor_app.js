@@ -2084,7 +2084,15 @@ function initEditorApp() {
              * in the node body (like Node-RED's label text). Skips name/type.
              */
             nodeSummary(data) {
-                const skip = { name: 1, type: 1, outputs: 1 };
+                // Internal bookkeeping keys never render: child flow
+                // routing, port metadata, appearance and state flags are
+                // canvas plumbing, not user-facing configuration.
+                const skip = {
+                    name: 1, type: 1, outputs: 1,
+                    childFlow: 1, childFlowName: 1, portIndex: 1, portLabel: 1,
+                    l: 1, icon: 1, d: 1, disabled: 1, info: 1,
+                    x: 1, y: 1, wires: 1, id: 1
+                };
                 const parts = [];
                 Object.keys(data || {}).forEach(key => {
                     if (skip[key] || parts.length >= 2) return;
@@ -2383,15 +2391,17 @@ function initEditorApp() {
                 const iconName = normalizeIconName(nodeData.icon) || normalizeIconName(type.icon);
                 const iconHtml = iconName ? `<i class="fas fa-${iconName} node-icon"></i>` : '';
                 const hideLabel = nodeData.l === false;
+                // Node-RED cards carry no type text or internal ids — the
+                // icon + color identify the type, details live in the
+                // properties dialog. Unknown types keep a small badge as
+                // the one diagnostic worth surfacing on the canvas.
+                const unknownBadge = known ? '' : ' <span class="badge text-bg-secondary node-unknown-badge">unknown</span>';
+                const bodyBits = [summary ? `<div class="node-summary">${summary}</div>` : '', fireButton || '', queueBits || ''].join('');
+                const bodyHtml = bodyBits.trim() ? `<div class="node-body">${bodyBits}</div>` : '';
                 return `
                     <div class="flow-node ${type.id}${known ? '' : ' flow-node-unknown'}${hideLabel ? ' label-hidden' : ''}">
-                        <div class="node-header" style="background:${type.color}">${iconHtml}<span class="node-label">${this.escapeHtml(nodeData.name)}</span></div>
-                        <div class="node-body">
-                            <div>Type: ${this.escapeHtml(type.id)}${known ? '' : ' <span class="badge text-bg-secondary">unknown</span>'}</div>
-                            <div class="node-summary">${summary}</div>
-                            ${fireButton || ''}
-                            ${queueBits || ''}
-                        </div>
+                        <div class="node-header" style="background:${type.color}">${iconHtml}<span class="node-label">${this.escapeHtml(nodeData.name)}</span>${unknownBadge}</div>
+                        ${bodyHtml}
                     </div>`;
             },
 

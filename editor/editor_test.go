@@ -278,3 +278,21 @@ func TestEditorNodeAppearance(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorNodeCardDeclutter guards the Node-RED card-content parity
+// contract: cards carry icon + label only — no type text, no internal
+// bookkeeping keys (childFlow ids, port metadata, appearance flags) in
+// the summary line.
+func TestEditorNodeCardDeclutter(t *testing.T) {
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	if strings.Contains(js, "Type: ${") {
+		t.Fatalf("node card still renders the type row")
+	}
+	for _, needle := range []string{"childFlow: 1", "childFlowName: 1", "portIndex: 1", "node-unknown-badge"} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing declutter logic %q", needle)
+		}
+	}
+}
