@@ -329,6 +329,13 @@ function initEditorApp() {
             });
             this.editorOn('nodeCreated', id => { this.refreshOutputLabels(id); this.dirty = true; });
             this.editorOn('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.dirty = true; });
+            // Run-location badge DOM dirty flag: node lifecycle events
+            // recreate/redraw node elements, wiping badge spans — the
+            // 1s watchdog re-applies counts only when the signature
+            // changed or the DOM was redrawn (see applyRunlocCounts).
+            this._runlocDomDirty = true;
+            ['nodeCreated', 'nodeRemoved', 'nodeDataChanged', 'import']
+                .forEach(ev => this.editorOn(ev, () => { this._runlocDomDirty = true; }));
             // Component port markers are nodes — adding/removing one
             // changes a definition's port count, so recompute the
             // child flow-derived palette entries (componentDefs computed
@@ -4661,6 +4668,8 @@ function initEditorApp() {
                 }
                 this.stopRunlocFallback();
                 this.runlocCounts = {};
+                this._runlocSig = '';
+                this._runlocDomDirty = true;
             },
 
             startRunlocFallback() {
@@ -4707,7 +4716,20 @@ function initEditorApp() {
              * hidden by stylesheet to prevent duplicate counts).
              */
             applyRunlocCounts(counts) {
-                this.runlocCounts = counts || {};
+                counts = counts || {};
+                // Skip the DOM pass when neither the counts nor the node
+                // DOM changed — the 1s watchdog tick calls this with the
+                // same data, and a 900+-node querySelectorAll sweep per
+                // second is pure waste. The signature covers content;
+                // _runlocDomDirty covers canvas redraws that wiped badges.
+                const sig = JSON.stringify(counts);
+                if (sig === this._runlocSig && !this._runlocDomDirty) {
+                    this.runlocCounts = counts;
+                    return;
+                }
+                this._runlocSig = sig;
+                this._runlocDomDirty = false;
+                this.runlocCounts = counts;
                 document.querySelectorAll('#drawflow .drawflow-node').forEach(el => {
                     const dfId = String(el.id || '').replace(/^node-/, '');
                     const backendId = this.drawflowToBackend[dfId] || dfId;
