@@ -296,3 +296,26 @@ func TestEditorNodeCardDeclutter(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorMinimapToggle guards the owner directive that the minimap
+// overlay be optional: a dropdown toggle controls visibility and the
+// preference persists in localStorage.
+func TestEditorMinimapToggle(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{"toggleMinimap", "showMinimap && minimapNodes.length"} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing minimap toggle markup %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{"showMinimap", "toggleMinimap", "nodeadmin.showMinimap"} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing minimap toggle logic %q", needle)
+		}
+	}
+}

@@ -272,6 +272,12 @@ function initEditorApp() {
                 minimapNodes: [],
                 minimapView: null,
                 minimapTimer: null,
+                // Minimap visibility is a per-user UI preference (not
+                // workflow data), persisted in localStorage.
+                showMinimap: (function () {
+                    try { return localStorage.getItem('nodeadmin.showMinimap') !== '0'; }
+                    catch (e) { return true; }
+                })(),
                 selectedNodeIds: [], // ctrl/meta-click multi-selection
                 // Execution state (tasks 05/06: run/stop + debug panel)
                 running: false,
@@ -5527,6 +5533,13 @@ function initEditorApp() {
             centerOnNode(nodeId) {
                 this.editor.centerNode(nodeId);
                 this.scheduleMinimap();
+            },
+
+            /** Toggle the minimap overlay; preference persists per user. */
+            toggleMinimap() {
+                this.showMinimap = !this.showMinimap;
+                try { localStorage.setItem('nodeadmin.showMinimap', this.showMinimap ? '1' : '0'); }
+                catch (e) { /* private mode — preference is session-only */ }
             },
 
             /**

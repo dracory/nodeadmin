@@ -966,6 +966,11 @@
                                     @click.prevent="selectedWorkflow && openFlowImport()">
                                 <i class="fas fa-file-import me-2"></i>Import child flow…
                             </a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="#" @click.prevent="toggleMinimap">
+                                <i class="fas fa-map me-2"></i>{{ showMinimap ? 'Hide map' : 'Show map' }}
+                                <i v-if="showMinimap" class="fas fa-check ms-2"></i>
+                            </a></li>
                         </ul>
                     </div>
                     <button class="btn btn-outline-secondary ms-2" :class="{ active: debugOpen }"
@@ -1004,7 +1009,7 @@
                 </div>
 
                 <!-- Minimap overlay (task 08) -->
-                <div class="minimap shadow-sm" v-show="minimapNodes.length">
+                <div class="minimap shadow-sm" v-show="showMinimap && minimapNodes.length">
                     <div v-for="(r, i) in minimapNodes" :key="i" class="minimap-node"
                          :style="{ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: r.color }"></div>
                     <div v-if="minimapView" class="minimap-view"
