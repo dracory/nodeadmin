@@ -106,6 +106,8 @@ github.com/dracory/noderun v0.21.1 h1:OeQV3wOg+1V6URMWxl4XZtXejWCFdgL4oUBxi4TrBI
 github.com/dracory/noderun v0.21.1/go.mod h1:b+A47THuUnCpWI25sx4ez667UgNq7otY4rAYcbPkBEk=
 github.com/dracory/noderun v0.22.0 h1:3U5WG6ObzJbxin3himfdvCaJa6aMm0BCTAavcPYg924=
 github.com/dracory/noderun v0.22.0/go.mod h1:ChC9yxBwxd+rkiB8sdrRf2r07iDOtBiTrk3/4xextRI=
+github.com/dracory/noderun v0.23.0 h1:1ZwfaDzkSg4Ux7g13qtXGw7+fXGxikiBWXoY2tHZ9NY=
+github.com/dracory/noderun v0.23.0/go.mod h1:rWodi4g/tjGNhAlwnnsd+dNUNINHccDd1t+wZptE+b0=
 github.com/dracory/nodestore v0.18.0 h1:6HkNg5OaprqpHSkCSBwm+HEEZ1jbSu8BsWueTHOwZ30=
 github.com/dracory/nodestore v0.18.0/go.mod h1:FVv2zQsj1PRFLTeVqm5kH4P/KTgRH9f8rxhJ0epb/+k=
 github.com/dracory/nodestore v0.20.0 h1:zU05C44n/34YzkhbidWYobglSfZAZ4pjPZj0X6y4ss8=
