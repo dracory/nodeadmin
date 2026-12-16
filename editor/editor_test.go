@@ -393,3 +393,65 @@ func TestEditorDefaultNodeLabel(t *testing.T) {
 		t.Fatalf("editor app script missing default label fallback")
 	}
 }
+
+// TestEditorTopLevelTypedInput guards the Node-RED typed-input parity
+// feature at top level of the schema form: a format:"typedinput"
+// schema property renders a type dropdown + value input pair, the
+// sibling type key initializes from persisted data or the schema
+// default, and saving persists it alongside the value.
+func TestEditorTopLevelTypedInput(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{
+		"field.field === 'typedinput'",
+		"editingNodeForm[field.typeField]",
+	} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing top-level typedinput markup %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{
+		"typeField: prop.typeField || null",
+		"form[prop.typeField]",
+		"data[f.typeField]",
+	} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing top-level typedinput logic %q", needle)
+		}
+	}
+}
+
+// TestEditorItemsRowIndexBadge guards the "→ N" port indicator on
+// items rows: switch rule rows read like Node-RED's output mapping.
+func TestEditorItemsRowIndexBadge(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	if !strings.Contains(page, "field.rowIndexBadge") {
+		t.Fatal("editor page missing the row index badge markup")
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	if !strings.Contains(js, "rowIndexBadge") {
+		t.Fatal("editor app script missing the row index badge field flag")
+	}
+}
+
+// TestEditorSwitchElseLabels guards the Node-RED otherwise parity in
+// output port labels: a rule with the "else" operator labels its own
+// port "otherwise" in position rather than "rule N".
+func TestEditorSwitchElseLabels(t *testing.T) {
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	if !strings.Contains(js, "op === 'else' ? 'otherwise'") {
+		t.Fatal("editor app script missing else-position otherwise port labels")
+	}
+}

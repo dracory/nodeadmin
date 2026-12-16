@@ -2097,12 +2097,19 @@ function initEditorApp() {
             },
 
             /**
-             * Per-output labels for a switch node (rule 1..n, otherwise)
+             * Per-output labels for a switch node (rule 1..n, otherwise).
+             * A rule with the "else" operator labels its own port
+             * "otherwise" in position (Node-RED parity); the legacy
+             * boolean appends one more port after the last rule.
              */
             switchOutputLabels(data) {
-                const rules = Array.isArray(data && data.rules) ? data.rules.length : 2;
+                const rulesArr = Array.isArray(data && data.rules) ? data.rules : null;
+                const rules = rulesArr ? rulesArr.length : 2;
                 const labels = [];
-                for (let i = 1; i <= rules; i++) labels.push('rule ' + i);
+                for (let i = 1; i <= rules; i++) {
+                    const op = rulesArr && rulesArr[i - 1] && rulesArr[i - 1].op;
+                    labels.push(op === 'else' ? 'otherwise' : 'rule ' + i);
+                }
                 if (data && data.otherwise) labels.push('otherwise');
                 return labels;
             },
@@ -3600,9 +3607,27 @@ function initEditorApp() {
                         codeModeField: prop.codeModeField || null,
                         codeMode: prop.codeMode || null,
                         codeModeOptions: null,
-                        codeModeTitle: ''
+                        codeModeTitle: '',
+                        // format:"typedinput" — the sibling typeField key
+                        // holds the value's type (Node-RED vt); types is
+                        // the selectable vocabulary, defaultType the
+                        // initial type for fresh configs.
+                        typeField: prop.typeField || null,
+                        types: prop.typedInputTypes || null,
+                        defaultType: prop.defaultType || (prop.typedInputTypes && prop.typedInputTypes[0]) || 'string',
+                        // items rows may carry a "→ N" port indicator so
+                        // rule lists read like Node-RED's output mapping.
+                        rowIndexBadge: prop.rowIndexBadge === true
                     });
                     form[key] = value;
+                    // typedinput type sibling: adopt the persisted type
+                    // when present, else the schema default — same
+                    // semantics as the row editor's typeField fill.
+                    if (prop.typeField) {
+                        form[prop.typeField] = (nodeData && nodeData[prop.typeField] !== undefined)
+                            ? nodeData[prop.typeField]
+                            : (prop.defaultType || (prop.typedInputTypes && prop.typedInputTypes[0]) || 'string');
+                    }
                 });
                 // Explicitly ordered fields sort first by their numeric
                 // order; unordered fields keep their schema order after
@@ -4032,6 +4057,12 @@ function initEditorApp() {
                             continue;
                         }
                         data[f.key] = v;
+                        // typedinput: the sibling type key is part of the
+                        // value (Node-RED serializes propertyType/vt
+                        // alongside every typed input).
+                        if (f.typeField) {
+                            data[f.typeField] = this.editingNodeForm[f.typeField];
+                        }
                     }
                     this.editingNodeFormErrors = errors;
                     if (Object.keys(errors).length) return;

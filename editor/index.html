@@ -1615,6 +1615,8 @@
                                         </template>
                                         </template>
                                     </div>
+                                    <span v-if="field.rowIndexBadge" class="text-muted small text-nowrap ms-1"
+                                          :title="'Output port ' + (i + 1)">&rarr; {{ i + 1 }}</span>
                                     <button type="button" class="btn btn-sm btn-outline-secondary px-1"
                                             :disabled="i === 0" @click="moveItemRow(field, i, -1)"
                                             title="Move up">&#8593;</button>
@@ -1626,6 +1628,19 @@
                                 </div>
                                 <button type="button" class="btn btn-sm btn-outline-primary"
                                         @click="addItemRow(field)">+ Add</button>
+                            </div>
+                            <!-- format:"typedinput" — type dropdown + value input,
+                                 Node-RED's typed input (msg./flow./global./str/num/…).
+                                 The sibling typeField form key carries the type. -->
+                            <div v-else-if="field.field === 'typedinput'" class="input-group"
+                                 :title="field.description || field.title">
+                                <select class="form-select" style="max-width: 130px;"
+                                        v-model="editingNodeForm[field.typeField]">
+                                    <option v-for="t in (field.types || ['string'])" :key="t" :value="t">{{ t }}</option>
+                                </select>
+                                <input type="text" class="form-control" :placeholder="field.title"
+                                       v-model="editingNodeForm[field.key]"
+                                       :class="{ 'is-invalid': editingNodeFormErrors[field.key] }">
                             </div>
                             <div v-else-if="field.field === 'checkbox'" class="form-check">
                                 <input type="checkbox" class="form-check-input" :id="'prop-' + field.key"
