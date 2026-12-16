@@ -74,7 +74,7 @@ func TestEditorInjectLayout(t *testing.T) {
 	// the bottom edge and the card height must not change.
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;
-		vm.applyNodeStatuses({ n1: 'ok' });
+		vm.applyNodeStatuses({ n1: 'running' });
 		return true;
 	})()`, new(bool)))
 	waitExpr(t, page, `!!document.querySelector('.flow-node.inject .node-status-dot')`, "status pill rendered")
@@ -96,4 +96,16 @@ func TestEditorInjectLayout(t *testing.T) {
 		return true;
 	})()`, new(bool)))
 	waitExpr(t, page, `!!document.querySelector('.flow-node.function .node-status-dot')`, "status on plain node")
+
+	// "ok" is the engine's activation bookkeeping, not information —
+	// it must render nothing (silence means healthy), and reaching ok
+	// after running must clear the transient pill again.
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		vm.applyNodeStatuses({ n1: 'ok', n2: 'ok' });
+		return true;
+	})()`, new(bool)))
+	waitExpr(t, page, `!document.querySelector('.node-status-dot')`, "ok clears every status pill")
+	require.Equal(t, 0, elementsLen(t, page, ".node-status-dot"),
+		"the ok state must not paint — silence means healthy")
 }

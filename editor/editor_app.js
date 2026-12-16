@@ -4759,26 +4759,36 @@ function initEditorApp() {
             },
 
             /**
-             * Draw/update a Node-RED style status dot under each node
-             * (statuses: running | ok | error, keyed by node id)
+             * Draw/update a Node-RED style status pill under each node
+             * (statuses: running | ok | error, keyed by node id). The
+             * "ok" state renders nothing — it is the engine's activation
+             * bookkeeping, not information: silence means healthy, and a
+             * permanent healthy pill under every node is pure clutter
+             * (Node-RED paints status only when a node has something to
+             * say). running is transient during activation; error stays
+             * pinned until the next deploy — that is the diagnostic.
              */
             applyNodeStatuses(statuses) {
                 Object.keys(statuses).forEach(nodeId => {
                     const el = document.getElementById('node-' + (this.backendToDrawflow[nodeId] || nodeId));
                     if (!el) return;
-                    // The dot anchors to the card root, not the body —
+                    // The pill anchors to the card root, not the body —
                     // most cards have no body row, and Node-RED shows
                     // status under every node. CSS overlays it on the
                     // bottom edge so it never adds height.
                     const host = el.querySelector('.flow-node');
                     if (!host) return;
+                    const status = statuses[nodeId];
                     let dot = host.querySelector('.node-status-dot');
+                    if (status === 'ok') {
+                        if (dot) dot.remove();
+                        return;
+                    }
                     if (!dot) {
                         dot = document.createElement('div');
                         dot.className = 'node-status-dot';
                         host.appendChild(dot);
                     }
-                    const status = statuses[nodeId];
                     dot.className = 'node-status-dot st-' + status;
                     dot.textContent = status;
                 });
