@@ -284,7 +284,8 @@ function initEditorApp() {
                 pollTimer: null, // status polling interval handle
                 lastEventSeq: 0, // last event sequence seen by the poller
                 debugOpen: false,
-                debugEvents: [], // [{seq, time, node_id, node_name, level, message}]
+                debugEvents: [], // [{key, seq, time, node_id, node_name, level, message}]
+                debugKeyCounter: 0, // unique client-side key source for event rows
                 // Traveller journal panel: current instances plus the selected
                 // instance's timeline/direct lineage. Payload text is never
                 // requested — the API exposes hash/size metadata only.
@@ -2363,11 +2364,25 @@ function initEditorApp() {
                     id: type.id,
                     color: type.color,
                     icon: type.icon,
-                    data: nodeData,
+                    data: this.nodeDisplayData(type, nodeData),
                     known: known,
                     summary: '',
                     extra: (fireButton || '') + (queueBits || '')
                 });
+            },
+
+            /**
+             * Node-RED comment parity: a comment node's canvas label is
+             * the comment text itself (its `info` field), expanding to
+             * multiple lines; every other type keeps its own name.
+             */
+            nodeDisplayData(type, nodeData) {
+                if (!nodeData) return nodeData;
+                const typeId = (type && type.id) || nodeData.type || '';
+                if (typeId !== 'comment') return nodeData;
+                const text = String(nodeData.info || '').trim();
+                if (!text) return nodeData;
+                return Object.assign({}, nodeData, { name: text });
             },
 
             /**
@@ -2377,7 +2392,7 @@ function initEditorApp() {
                 const el = document.getElementById('node-' + nodeId);
                 if (!el) return;
                 const type = this.findType((data && data.type) || '') || {};
-                DrawflowNodeCard.refreshCard(el, type, data);
+                DrawflowNodeCard.refreshCard(el, type, this.nodeDisplayData(type, data));
                 this.refreshOutputLabels(nodeId);
             },
 
@@ -5208,10 +5223,22 @@ function initEditorApp() {
             },
 
             /**
-             * Append events to the panel and keep it scrolled to the bottom
+             * Append events to the panel and keep it scrolled to the bottom.
+             * Events are deduplicated by seq: selecting or deploying a
+             * workflow resets lastEventSeq to 0, so the next poll re-delivers
+             * the server buffer — without dedupe the same event lands in the
+             * list twice. Each event also gets a unique client-side key for
+             * the v-for: duplicate keys corrupt Vue's keyed diffing, which
+             * left stale rows in the DOM after Clear.
              */
             appendDebugEvents(events) {
-                events.forEach(ev => this.debugEvents.push(ev));
+                const seen = new Set(this.debugEvents.map(ev => ev.seq));
+                events.forEach(ev => {
+                    if (seen.has(ev.seq)) return;
+                    seen.add(ev.seq);
+                    ev.key = ++this.debugKeyCounter;
+                    this.debugEvents.push(ev);
+                });
                 // Keep the buffer bounded client-side too
                 if (this.debugEvents.length > 500) {
                     this.debugEvents.splice(0, this.debugEvents.length - 500);

@@ -358,3 +358,26 @@ func TestEditorDebugLocateNode(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorCommentExpansion guards the Node-RED comment parity
+// feature: a comment node's canvas label is the comment text itself
+// (its info field), wrapping across lines as the card expands.
+func TestEditorCommentExpansion(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{"flow-node.comment", "pre-wrap"} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing comment expansion css %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{"nodeDisplayData", "nodeData.info"} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing comment label logic %q", needle)
+		}
+	}
+}

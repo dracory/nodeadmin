@@ -365,6 +365,17 @@
             min-width: 0;
             width: auto;
         }
+        /* Comment nodes (Node-RED parity): the canvas label is the
+           comment text itself — it wraps and the card expands with the
+           content instead of truncating at the default width. */
+        #drawflow .drawflow-node:has(.flow-node.comment) {
+            width: auto;
+            max-width: 340px;
+        }
+        #drawflow .flow-node.comment .node-label {
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
         /* Node card, component port and output-label styles moved to
            floweditor's drawflow.min.css with the nodecard helper bundle.
            Legacy fallback header colors stay consumer-side. */
@@ -1124,7 +1135,7 @@
                         </button>
                     </div>
                     <div class="debug-body" ref="debugBody">
-                        <div v-for="ev in debugEvents" :key="ev.seq" class="debug-event" :class="'lvl-' + ev.level">
+                        <div v-for="ev in debugEvents" :key="ev.key" class="debug-event" :class="'lvl-' + ev.level">
                             <span class="debug-time">{{ formatEventTime(ev.time) }}</span>
                             <a v-if="ev.node_name" href="#" class="debug-node" title="Locate node on canvas"
                                @click.prevent="locateNode(ev.node_id)">[{{ ev.node_name }}]</a>
