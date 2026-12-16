@@ -5439,6 +5439,45 @@ function initEditorApp() {
                 this.editor.centerNode(nodeId);
             },
 
+            /**
+             * Node-RED debug parity: clicking a node name in the debug
+             * panel jumps to the node — opening its child flow tab first
+             * when needed — then selects, centers and flashes it.
+             */
+            locateNode(nodeId) {
+                if (!nodeId) return;
+                const df = (this.editor && this.editor.drawflow.drawflow) || {};
+                let owner = null;
+                Object.keys(df).forEach(name => {
+                    if (!owner && df[name] && df[name].data && df[name].data[nodeId]) owner = name;
+                });
+                if (!owner) {
+                    this.showToast('Node not found on the canvas', 'info');
+                    return;
+                }
+                const meta = (typeof this.editor.getModuleMeta === 'function')
+                    ? (this.editor.getModuleMeta(owner) || {}) : {};
+                this.openFlowItem({
+                    childFlow: owner,
+                    label: meta.label || owner,
+                    role: meta.role || 'flow'
+                });
+                this.$nextTick(() => {
+                    if (typeof this.editor.selectNode === 'function') {
+                        this.editor.selectNode(String(nodeId));
+                    }
+                    this.editor.centerNode(nodeId);
+                    const el = document.getElementById('node-' + nodeId);
+                    if (el) {
+                        el.classList.remove('node-locate-flash');
+                        // Force reflow so the animation restarts on repeat clicks
+                        void el.offsetWidth;
+                        el.classList.add('node-locate-flash');
+                        setTimeout(() => el.classList.remove('node-locate-flash'), 1600);
+                    }
+                });
+            },
+
             /** Toggle the minimap overlay; preference persists per user. */
             toggleMinimap() {
                 if (this.minimap) {

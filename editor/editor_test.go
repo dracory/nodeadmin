@@ -335,3 +335,26 @@ func TestEditorSnapGrid(t *testing.T) {
 		t.Fatalf("editor does not activate the snap grid")
 	}
 }
+
+// TestEditorDebugLocateNode guards the Node-RED debug parity feature:
+// clicking a node name in the debug panel jumps to the node — opening
+// its child flow tab, selecting, centering and flashing it.
+func TestEditorDebugLocateNode(t *testing.T) {
+	pageRec := httptest.NewRecorder()
+	Editor(pageRec, httptest.NewRequest(http.MethodGet, "/?controller=editor", nil))
+	page := pageRec.Body.String()
+	for _, needle := range []string{"locateNode(ev.node_id)", "debug-node", "node-locate-flash"} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("editor page missing debug locate markup %q", needle)
+		}
+	}
+
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	for _, needle := range []string{"locateNode(nodeId)", "openFlowItem(", "selectNode", "centerNode", "node-locate-flash"} {
+		if !strings.Contains(js, needle) {
+			t.Fatalf("editor app script missing debug locate logic %q", needle)
+		}
+	}
+}

@@ -486,7 +486,16 @@
             word-break: break-word;
         }
         .debug-panel .debug-time { color: var(--bs-secondary-color); margin-right: 6px; }
-        .debug-panel .debug-node { color: #0d6efd; margin-right: 6px; }
+        .debug-panel .debug-node { color: #0d6efd; margin-right: 6px; cursor: pointer; text-decoration: none; }
+        .debug-panel .debug-node:hover { text-decoration: underline; }
+        /* Flash a located node (debug panel click-through, Node-RED parity) */
+        #drawflow .drawflow-node.node-locate-flash {
+            animation: node-locate-flash 1.6s ease-out;
+        }
+        @keyframes node-locate-flash {
+            0%, 60% { box-shadow: 0 0 0 4px rgba(13, 110, 253, .55); }
+            100% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); }
+        }
         .debug-panel .lvl-error .debug-msg { color: #dc3545; }
         .debug-panel .lvl-warn .debug-msg { color: #b02a37; }
         .debug-panel .lvl-debug .debug-msg { color: #6c757d; }
@@ -1117,7 +1126,8 @@
                     <div class="debug-body" ref="debugBody">
                         <div v-for="ev in debugEvents" :key="ev.seq" class="debug-event" :class="'lvl-' + ev.level">
                             <span class="debug-time">{{ formatEventTime(ev.time) }}</span>
-                            <span v-if="ev.node_name" class="debug-node">[{{ ev.node_name }}]</span>
+                            <a v-if="ev.node_name" href="#" class="debug-node" title="Locate node on canvas"
+                               @click.prevent="locateNode(ev.node_id)">[{{ ev.node_name }}]</a>
                             <pre v-if="isJSONMessage(ev.message)" class="debug-msg debug-json">{{ ev.message }}</pre>
                             <span v-else class="debug-msg">{{ ev.message }}</span>
                         </div>
