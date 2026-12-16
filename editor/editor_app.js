@@ -276,6 +276,15 @@ function initEditorApp() {
                     try { return localStorage.getItem('nodeadmin.showMinimap') !== '0'; }
                     catch (e) { return true; }
                 })(),
+                // Canvas interaction model — per-user preference like the
+                // minimap. 'select' (Node-RED): left-drag lassos nodes,
+                // middle/Shift-drag pans, wheel scrolls, Ctrl+wheel zooms.
+                // 'pan' (classic): left-drag pans, Shift-drag lassos.
+                // Default 'select' — the parity goal; flipping is sticky.
+                interactionMode: (function () {
+                    try { return localStorage.getItem('nodeadmin.interactionMode') || 'select'; }
+                    catch (e) { return 'select'; }
+                })(),
                 selectedNodeIds: [], // ctrl/meta-click multi-selection
                 // Execution state (tasks 05/06: run/stop + debug panel)
                 running: false,
@@ -380,6 +389,8 @@ function initEditorApp() {
             this.editor.connection_arrow = 'end';
             this.editor.connection_arrow_size = 10;
             this.editor.connection_arrow_offset = 9;
+            // Canvas interaction model — per-user preference, flips live
+            this.editor.interaction_mode = this.interactionMode;
             // Wires going left/backward route as a loop around the nodes
             this.editor.curvature_backward = true;
             // Port-count/duplicate/cycle rules run before the wire is
@@ -5590,6 +5601,14 @@ function initEditorApp() {
                     this.showMinimap = !this.showMinimap;
                 }
                 try { localStorage.setItem('nodeadmin.showMinimap', this.showMinimap ? '1' : '0'); }
+                catch (e) { /* private mode — preference is session-only */ }
+            },
+
+            /** Flip the canvas interaction model; flips live, persists per user. */
+            toggleInteractionMode() {
+                this.interactionMode = this.interactionMode === 'select' ? 'pan' : 'select';
+                if (this.editor) this.editor.interaction_mode = this.interactionMode;
+                try { localStorage.setItem('nodeadmin.interactionMode', this.interactionMode); }
                 catch (e) { /* private mode — preference is session-only */ }
             },
 
