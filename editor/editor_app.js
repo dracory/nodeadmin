@@ -2379,10 +2379,19 @@ function initEditorApp() {
             nodeDisplayData(type, nodeData) {
                 if (!nodeData) return nodeData;
                 const typeId = (type && type.id) || nodeData.type || '';
-                if (typeId !== 'comment') return nodeData;
-                const text = String(nodeData.info || '').trim();
-                if (!text) return nodeData;
-                return Object.assign({}, nodeData, { name: text });
+                let name = String(nodeData.name || '').trim();
+                if (typeId === 'comment') {
+                    const text = String(nodeData.info || '').trim();
+                    if (text) name = text;
+                }
+                // Node-RED parity: an empty label never renders blank —
+                // the type's display name is the default.
+                if (!name) {
+                    const raw = (type && type.name) || typeId || 'node';
+                    name = raw.replace(/\w+/g, w => w.charAt(0).toUpperCase() + w.slice(1));
+                }
+                if (name === nodeData.name) return nodeData;
+                return Object.assign({}, nodeData, { name: name });
             },
 
             /**

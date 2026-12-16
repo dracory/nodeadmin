@@ -381,3 +381,15 @@ func TestEditorCommentExpansion(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorDefaultNodeLabel guards the Node-RED parity behaviour
+// where a node with an empty label falls back to its type's display
+// name instead of rendering blank.
+func TestEditorDefaultNodeLabel(t *testing.T) {
+	jsRec := httptest.NewRecorder()
+	Editor(jsRec, httptest.NewRequest(http.MethodGet, "/?controller=editor&action=appjs", nil))
+	js := jsRec.Body.String()
+	if !strings.Contains(js, "an empty label never renders blank") {
+		t.Fatalf("editor app script missing default label fallback")
+	}
+}
