@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/dracory/entitystore"
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 	_ "modernc.org/sqlite"
 )

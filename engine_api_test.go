@@ -13,7 +13,7 @@ import (
 	"github.com/dracory/entitystore"
 	_ "modernc.org/sqlite"
 
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
 

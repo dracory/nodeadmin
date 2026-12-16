@@ -32,7 +32,7 @@ import (
 	"github.com/dracory/nodeadmin/workflows"
 	"github.com/dracory/nodebase"
 	"github.com/dracory/nodebase/dashboard"
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
 
@@ -112,7 +112,7 @@ type admin struct {
 	handler   http.Handler
 	endpoints *endpointRouter
 	settings  *settings.Section
-	dashboard *dashboard.Hub // nil unless the engine is a noderunner host
+	dashboard *dashboard.Hub  // nil unless the engine is a noderunner host
 	realtime  *realtimeBridge // nil unless the engine reads run locations
 	routes    map[string]func(w http.ResponseWriter, r *http.Request)
 }

@@ -34,7 +34,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/dracory/entitystore"
 	"github.com/dracory/nodeadmin"
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"

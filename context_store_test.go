@@ -11,7 +11,7 @@ import (
 
 	"github.com/dracory/entitystore"
 	"github.com/dracory/nodebase/function"
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 	_ "modernc.org/sqlite"
 )

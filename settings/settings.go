@@ -22,7 +22,7 @@ import (
 	guapi "github.com/dracory/api"
 
 	"github.com/dracory/nodeadmin/shared"
-	"github.com/dracory/noderun"
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
 
