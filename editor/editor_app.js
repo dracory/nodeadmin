@@ -2331,11 +2331,13 @@ function initEditorApp() {
                     });
                     nodeData.portIndex = maxPort + 1;
                 }
-                // Inject nodes get a manual "fire" button in the node body
+                // Inject nodes get a manual "fire" trigger. Node-RED
+                // parity: a compact square straddling the card's left
+                // edge (the node is single-line — no body row), styled
+                // in index.html; inject nodes have no input port, so
+                // the trigger never collides with one.
                 const fireButton = type.id === 'inject'
-                    ? `<button class="inject-fire-btn btn btn-sm btn-outline-success mt-1" title="Fire inject">
-                           <i class="fas fa-bolt"></i>
-                       </button>`
+                    ? `<button class="inject-fire-btn" title="Fire inject"><i class="fas fa-bolt"></i></button>`
                     : '';
                 // Queue/checkpoint nodes: depth badge (updated by the
                 // status poll) plus a click-to-inspect button opening
@@ -4747,13 +4749,17 @@ function initEditorApp() {
                 Object.keys(statuses).forEach(nodeId => {
                     const el = document.getElementById('node-' + (this.backendToDrawflow[nodeId] || nodeId));
                     if (!el) return;
-                    const body = el.querySelector('.node-body');
-                    if (!body) return;
-                    let dot = body.querySelector('.node-status-dot');
+                    // The dot anchors to the card root, not the body —
+                    // most cards have no body row, and Node-RED shows
+                    // status under every node. CSS overlays it on the
+                    // bottom edge so it never adds height.
+                    const host = el.querySelector('.flow-node');
+                    if (!host) return;
+                    let dot = host.querySelector('.node-status-dot');
                     if (!dot) {
                         dot = document.createElement('div');
                         dot.className = 'node-status-dot';
-                        body.appendChild(dot);
+                        host.appendChild(dot);
                     }
                     const status = statuses[nodeId];
                     dot.className = 'node-status-dot st-' + status;

@@ -378,6 +378,42 @@
             white-space: pre-wrap;
             word-break: break-word;
         }
+        /* Inject fire trigger — Node-RED parity: a compact square
+           straddling the card's left edge, slightly protruding,
+           vertically centered on the single-line node. The body wrapper
+           leaves the layout flow entirely (absolute), so inject nodes
+           never grow a second row; inject has no input port, so the
+           trigger collides with nothing. The header's left padding
+           reserves room so the label starts clear of the trigger. */
+        #drawflow .flow-node.inject .node-header {
+            padding-left: 34px;
+        }
+        #drawflow .flow-node.inject .node-body {
+            position: absolute;
+            left: -4px;
+            top: 50%;
+            transform: translateY(-50%);
+            margin: 0;
+            padding: 0;
+            z-index: 6;
+        }
+        #drawflow .inject-fire-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            height: 26px;
+            padding: 0;
+            border: 1px solid rgba(0, 0, 0, .35);
+            border-radius: 4px;
+            background: #f8f9fa;
+            color: #198754;
+            font-size: 12px;
+            cursor: pointer;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+        }
+        #drawflow .inject-fire-btn:hover { background: #e2e6ea; }
+        #drawflow .inject-fire-btn:active { background: #d3d9df; }
         /* Node card, component port and output-label styles moved to
            floweditor's drawflow.min.css with the nodecard helper bundle.
            Legacy fallback header colors stay consumer-side. */
@@ -418,18 +454,29 @@
             min-width: 240px;
             max-width: 360px;
         }
-        /* Per-node execution status dot (Node-RED style, under each node) */
+        /* Per-node execution status pill. Node-RED parity: it overlays
+           the card's bottom edge instead of occupying a body row —
+           absolutely positioned, so cards stay single-line and the
+           pill renders on every node type (it used to append to
+           .node-body, which most nodes don't have). Display-only:
+           clicks fall through to wires and canvas. */
+        #drawflow .flow-node { position: relative; }
         .node-status-dot {
-            margin-top: 6px;
+            position: absolute;
+            bottom: -9px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 5;
             padding: 1px 8px 1px 16px;
             font-size: .7rem;
             border-radius: 8px;
-            position: relative;
-            display: inline-block;
+            white-space: nowrap;
+            pointer-events: none;
             background: var(--bs-tertiary-bg);
             color: var(--bs-secondary-color);
             text-transform: uppercase;
             letter-spacing: .03em;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
         }
         .node-status-dot::before {
             content: '';
