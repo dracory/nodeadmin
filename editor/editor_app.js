@@ -2582,7 +2582,7 @@ function initEditorApp() {
                 if (g) g.disabled = edit.disabled === true;
                 this.editor.updateGroup(edit.id, { name: edit.name });
                 this.refreshDisabledDom();
-                bootstrap.Modal.getInstance(this.$refs.groupPropsModal).hide();
+                this.hideModal(this.$refs.groupPropsModal);
             },
 
             /* ---- Disabled nodes / tabs / groups (Node-RED "d" parity) ---- */
@@ -2816,7 +2816,7 @@ function initEditorApp() {
                     .filter(r => (r.name || '').trim() !== '')
                     .map(r => ({ name: r.name.trim(), type: r.type || 'str', value: r.value }));
                 const edit = this.envEdit;
-                bootstrap.Modal.getInstance(this.$refs.envModal).hide();
+                this.hideModal(this.$refs.envModal);
                 if (edit.target === 'flow') {
                     this.flowEnv = rows;
                     this.markViewDirty();
@@ -3126,7 +3126,7 @@ function initEditorApp() {
                 this.syncTabsFromEditor();
                 this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
-                bootstrap.Modal.getInstance(this.$refs.importModal).hide();
+                this.hideModal(this.$refs.importModal);
             },
 
             /**
@@ -3138,7 +3138,7 @@ function initEditorApp() {
                 try {
                     const data = await this.api('/api/workflow-import-nodered', { items: items });
                     await this.loadWorkflows();
-                    bootstrap.Modal.getInstance(this.$refs.importModal).hide();
+                    this.hideModal(this.$refs.importModal);
                     if (data.workflow) {
                         this.selectWorkflow(data.workflow);
                         this.showToast('Node-RED flow imported', 'success');
@@ -3316,7 +3316,7 @@ function initEditorApp() {
                     const y = (rect.y + precanvas.clientHeight / 2) * scale - rect.y * scale;
                     this.addNode(nodeType.id, nodeType.name, x - 80, y - 30);
                 }
-                bootstrap.Modal.getInstance(this.$refs.addNodeModal).hide();
+                this.hideModal(this.$refs.addNodeModal);
             },
 
             /**
@@ -3886,9 +3886,31 @@ function initEditorApp() {
                 this.hideExpandedCodeEditor();
             },
             hideExpandedCodeEditor() {
-                const modalEl = this.$refs.expandedCodeModal;
-                if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                this.hideModal(this.$refs.expandedCodeModal);
                 this.expandedCodeField = null;
+            },
+
+            /**
+             * Transition-safe modal hide. Bootstrap 5 drops hide() on
+             * the floor while the modal is still in its opening
+             * transition — the call is silently ignored and the modal
+             * stays open forever. Real users hit this by clicking a
+             * close/done button within the 300ms fade; the e2e suite
+             * hits it constantly under load. While the modal is
+             * opening (_isShown && _isTransitioning) defer the hide
+             * to the shown event; when a close is already underway
+             * (!_isShown) there is nothing to do.
+             */
+            hideModal(modalEl) {
+                if (!modalEl) return;
+                const inst = bootstrap.Modal.getOrCreateInstance(modalEl);
+                if (inst._isShown && inst._isTransitioning) {
+                    modalEl.addEventListener('shown.bs.modal', () => {
+                        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                    }, { once: true });
+                    return;
+                }
+                inst.hide();
             },
 
             /**
@@ -4013,7 +4035,7 @@ function initEditorApp() {
                     this.refreshNodeDom(this.editingNodeId, data);
                     this.markFlowDirty();
                     this.pushHistory();
-                    bootstrap.Modal.getInstance(this.$refs.nodePropsModal).hide();
+                    this.hideModal(this.$refs.nodePropsModal);
                     return;
                 }
                 let data;
@@ -4119,7 +4141,7 @@ function initEditorApp() {
                 // change would deploy stale config.
                 this.markFlowDirty();
                 this.pushHistory();
-                bootstrap.Modal.getInstance(this.$refs.nodePropsModal).hide();
+                this.hideModal(this.$refs.nodePropsModal);
             },
 
             /**
@@ -4143,7 +4165,7 @@ function initEditorApp() {
                 try {
                     const data = await this.api('/api/workflow-create', { name, nodes: [], edges: [] });
                     this.workflows.push(data.workflow);
-                    bootstrap.Modal.getInstance(this.$refs.newWorkflowModal).hide();
+                    this.hideModal(this.$refs.newWorkflowModal);
                     this.selectWorkflow(data.workflow);
                 } catch (err) {
                     this.createError = err.message;
@@ -4411,9 +4433,8 @@ function initEditorApp() {
             async deleteSelectedWorkflow() {
                 if (!this.selectedWorkflow) return;
                 const deleted = await this.deleteWorkflowById(this.selectedWorkflow.id);
-                if (deleted && this.$refs.workflowPropsModal) {
-                    const modal = bootstrap.Modal.getInstance(this.$refs.workflowPropsModal);
-                    if (modal) modal.hide();
+                if (deleted) {
+                    this.hideModal(this.$refs.workflowPropsModal);
                 }
             },
 
@@ -4560,7 +4581,7 @@ function initEditorApp() {
                 }
                 this.markViewDirty();
                 this.pushHistory();
-                bootstrap.Modal.getInstance(this.$refs.workflowPropsModal).hide();
+                this.hideModal(this.$refs.workflowPropsModal);
                 this.showToast('Workflow properties updated — press Save to persist', 'info');
             },
 
@@ -6292,7 +6313,7 @@ function initEditorApp() {
                         id: this.selectedWorkflow.id,
                         child_flow_export: parsed
                     });
-                    bootstrap.Modal.getInstance(this.$refs.flowImportModal).hide();
+                    this.hideModal(this.$refs.flowImportModal);
                     if (data.workflow) {
                         this.selectedWorkflow = data.workflow;
                         this.renderFlow(data.workflow);
