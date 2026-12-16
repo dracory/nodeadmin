@@ -417,11 +417,11 @@ function initEditorApp() {
             this.$refs.addNodeModal.addEventListener('hidden.bs.modal', () => {
                 this.pendingWire = null;
             });
-            this.editorOn('nodeCreated', id => { this.refreshOutputLabels(id); this.markFlowDirty(); });
+            this.editorOn('nodeCreated', () => { this.markFlowDirty(); });
             // Wholesale canvas replaces (file import, undo/redo snapshot
             // restore) cannot be expressed as per-flow scopes — the next
             // save must send the full document.
-            this.editorOn('import', () => { this.refreshAllOutputLabels(); this.refreshDisabledDom(); this.markAllDirty(); });
+            this.editorOn('import', () => { this.refreshDisabledDom(); this.markAllDirty(); });
             // Run-location badge DOM dirty flag: node lifecycle events
             // recreate/redraw node elements, wiping badge spans — the
             // 1s watchdog re-applies counts only when the signature
@@ -1571,7 +1571,6 @@ function initEditorApp() {
                 // canvas (their materialization target) still exists.
                 const dfAll = this.editor.drawflow.drawflow || {};
                 this.unscopedOwnerId = dfAll.Home ? this.flowIdFor('Home') : null;
-                this.refreshAllOutputLabels();
                 // Run-location badges stream hooks here — renderFlow is
                 // the one invariant point every selection path (tree
                 // click, deep link, tab restore, import) funnels through,
@@ -2241,10 +2240,7 @@ function initEditorApp() {
                 const desired = this.dynamicOutputCount(node);
                 if (desired === null || desired === undefined) return;
                 const current = Object.keys(node.outputs || {}).length;
-                if (desired === current) {
-                    this.refreshOutputLabels(nodeId);
-                    return;
-                }
+                if (desired === current) return;
                 if (typeof this.editor.addNodeOutput !== 'function' ||
                     typeof this.editor.removeNodeOutput !== 'function') {
                     console.error('syncDynamicOutputs: Drawflow build lacks addNodeOutput/removeNodeOutput');
@@ -2271,7 +2267,6 @@ function initEditorApp() {
                 }
                 for (let i = current + 1; i <= desired; i++) this.editor.addNodeOutput(nodeId);
                 for (let i = current; i > desired; i--) this.editor.removeNodeOutput(nodeId, 'output_' + i);
-                this.refreshOutputLabels(nodeId);
             },
 
             addNode(typeId, name, x, y, data) {
@@ -2411,7 +2406,6 @@ function initEditorApp() {
                 if (!el) return;
                 const type = this.findType((data && data.type) || '') || {};
                 DrawflowNodeCard.refreshCard(el, type, this.nodeDisplayData(type, data));
-                this.refreshOutputLabels(nodeId);
             },
 
             /**
@@ -2420,28 +2414,6 @@ function initEditorApp() {
              */
             defaultOutputLabels(count) {
                 return DrawflowNodeCard.defaultOutputLabels(count);
-            },
-
-            /**
-             * Inject a label span next to each output port of a node. Labels
-             * come from node.data.outputs (persisted through export/import).
-             */
-            refreshOutputLabels(nodeId) {
-                const el = document.getElementById('node-' + nodeId);
-                if (!el) return;
-                const node = this.editor.getNodeFromId(nodeId);
-                const data = (node && node.data) || {};
-                DrawflowNodeCard.applyOutputLabels(el, Array.isArray(data.outputs) ? data.outputs : []);
-            },
-
-            /**
-             * Re-apply output labels to every node (e.g. after editor.import)
-             */
-            refreshAllOutputLabels() {
-                const flow = (this.editor.drawflow && this.editor.drawflow.drawflow &&
-                    this.editor.drawflow.drawflow[this.editor.module] &&
-                    this.editor.drawflow.drawflow[this.editor.module].data) || {};
-                Object.keys(flow).forEach(id => this.refreshOutputLabels(id));
             },
 
             /* ---- Node groups (task 36/39): model lives in floweditor ---- */
@@ -3152,7 +3124,6 @@ function initEditorApp() {
                     return;
                 }
                 this.syncTabsFromEditor();
-                this.refreshAllOutputLabels();
                 this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
                 bootstrap.Modal.getInstance(this.$refs.importModal).hide();
@@ -5668,7 +5639,6 @@ function initEditorApp() {
                 this.suppressHistory = false;
                 this.historySnapshot = snap;
                 this.syncTabsFromEditor();
-                this.refreshAllOutputLabels();
                 this.markAllDirty();
             },
 
@@ -5769,7 +5739,6 @@ function initEditorApp() {
                     c.name, c.inputs, c.outputs,
                     this.clipboardPos.x, this.clipboardPos.y,
                     c.class, data, c.html, false);
-                this.refreshOutputLabels(id);
                 this.markFlowDirty();
             },
 
@@ -5786,7 +5755,6 @@ function initEditorApp() {
                     Object.keys(node.outputs || {}).length,
                     node.pos_x + 30, node.pos_y + 30,
                     node.class, data, node.html, false);
-                this.refreshOutputLabels(id);
                 this.markFlowDirty();
             },
 

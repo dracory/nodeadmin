@@ -149,15 +149,12 @@ func TestEditorDispatchHandlerIsolation(t *testing.T) {
 	waitVueApp(t, page)
 	waitDrawflowNodes(t, page, 2)
 
-	// Make the label-refresh handler throw, then re-render the same
+	// Make the dirty-marking handler throw, then re-render the same
 	// workflow: without isolation the first addNode's dispatch would
 	// propagate the throw and the second node would never be created.
-	// renderFlow's trailing refreshAllOutputLabels calls the same
-	// (throwing) method outside dispatch — that throw is expected and
-	// is not what this test asserts on.
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+editorVM+`;
-		vm.refreshOutputLabels = () => { throw new Error('e2e injected handler fault'); };
+		vm.markFlowDirty = () => { throw new Error('e2e injected handler fault'); };
 		try { vm.renderFlow(vm.selectedWorkflow); } catch (e) { window.e2eRenderErr = e.message; }
 		return true;
 	})()`, new(bool)))
