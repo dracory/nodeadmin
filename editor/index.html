@@ -348,7 +348,9 @@
 
         /* Drawflow node styling (Node-RED style: colored header + body) */
         #drawflow .drawflow-node {
-            min-width: 160px;
+            /* Node-RED parity: cards size to their content (floweditor
+               v0.18.0) — this floor only keeps tiny nodes readable */
+            min-width: 100px;
             padding: 0;
             border: 1px solid var(--drawflow-node-border-color, #999);
             border-radius: 4px;

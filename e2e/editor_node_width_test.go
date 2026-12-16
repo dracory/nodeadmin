@@ -48,7 +48,8 @@ func TestEditorNodeAutoWidth(t *testing.T) {
 	require.NoError(t, eval(page, `Array.from(document.querySelectorAll('.drawflow-node')).map(function(el){
 		const label = el.querySelector('.node-label');
 		const r = el.getBoundingClientRect();
-		return { w: r.width, h: r.height, label: label ? label.textContent.trim() : '' };
+		return { w: r.width, h: r.height, labelH: label ? label.getBoundingClientRect().height : 0,
+			label: label ? label.textContent.trim() : '' };
 	})`, &dims))
 	require.NotEmpty(t, dims, "no node cards rendered")
 
@@ -71,6 +72,8 @@ func TestEditorNodeAutoWidth(t *testing.T) {
 	require.GreaterOrEqual(t, wS, 99.0, "small nodes clamp at the 100px minimum")
 	require.NotEqual(t, 160.0, wW, "fixed 160px width is gone")
 
-	hW, hS := wide["h"].(float64), small["h"].(float64)
-	require.InDelta(t, hS, hW, 12, "the wide label must stay on one line — no height growth from wrapping")
+	// Label heights prove wrapping, not node heights — a switch node's
+	// card is legitimately taller because it carries several output ports.
+	lW, lS := wide["labelH"].(float64), small["labelH"].(float64)
+	require.InDelta(t, lS, lW, 2, "the wide label must stay on one line — no height growth from wrapping")
 }
