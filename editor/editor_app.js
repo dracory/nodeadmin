@@ -374,8 +374,12 @@ function initEditorApp() {
             // Ctrl+A selects all. 'selectionChanged' below keeps
             // selectedNodeIds in sync for "Group selected".
             this.editor.multiselect = true;
-            // Arrowheads on wires, pointing into the input port
+            // Arrowheads on wires, pointing into the input port —
+            // sized down from the library's chunky 14px default to
+            // match the 3px wire stroke (Node-RED proportions)
             this.editor.connection_arrow = 'end';
+            this.editor.connection_arrow_size = 10;
+            this.editor.connection_arrow_offset = 9;
             // Wires going left/backward route as a loop around the nodes
             this.editor.curvature_backward = true;
             // Port-count/duplicate/cycle rules run before the wire is

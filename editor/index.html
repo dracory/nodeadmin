@@ -70,6 +70,12 @@
             --drawflow-output-background: #fff;
             --drawflow-port-border-color: #4a80b4;
         }
+        /* Node-RED proportions: thin 3px wires instead of the library's
+           chunky 5px — the arrowheads are sized down to match in
+           editor_app.js (connection_arrow_size/offset) */
+        #drawflow .connection .main-path {
+            stroke-width: 3px;
+        }
         /* Bootlegance dark mode (data-bs-theme="dark" on <html>): follow the
            shell into dark canvas colors by overriding the same
            --drawflow-* tokens; floweditor's drawflow.min.css reads them. */
