@@ -3553,6 +3553,31 @@ function initEditorApp() {
                         const iprops = (prop.items && prop.items.properties) || {};
                         itemFields = Object.keys(iprops).map(k => this.schemaItemField(k, iprops[k]));
                         value = Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : [];
+                        // Node-RED upstream interop: imported/legacy rows
+                        // carry the shorthand shape {t, v, vt, v2, v2t}
+                        // while the row editor binds the native keys
+                        // (op/value/valueType/…) — untranslated rows render
+                        // blank and edits layer a second shape on top of
+                        // the first. Normalize onto the schema's keys and
+                        // drop the shorthand so saving writes one clean
+                        // shape; the runtime prefers the native keys too.
+                        const legacyKeyMap = { t: 'op', v: 'value', vt: 'valueType', v2: 'value2', v2t: 'value2Type' };
+                        const itemKeys = {};
+                        itemFields.forEach(sf => {
+                            itemKeys[sf.key] = true;
+                            // The type sibling is a valid target too —
+                            // vt/v2t carry the persisted value types and
+                            // are not themselves schema item keys.
+                            if (sf.typeField) itemKeys[sf.typeField] = true;
+                        });
+                        value.forEach(row => {
+                            Object.keys(legacyKeyMap).forEach(legacy => {
+                                const native = legacyKeyMap[legacy];
+                                if (row[legacy] === undefined || !itemKeys[native]) return;
+                                if (row[native] === undefined) row[native] = row[legacy];
+                                delete row[legacy];
+                            });
+                        });
                         // Fill missing typeField values on loaded rows.
                         value.forEach(row => {
                             itemFields.forEach(sf => {
