@@ -1064,6 +1064,9 @@
                     <button class="dropdown-item" @click="openRunDetails(contextMenu.nodeId); closeContextMenu()">
                         <i class="fas fa-history me-2"></i>Run details
                     </button>
+                    <button class="dropdown-item" @click="exportSelection(contextMenu.nodeId); closeContextMenu()">
+                        <i class="fas fa-file-export me-2"></i>{{ selectionCount(contextMenu.nodeId) > 1 ? 'Export selection as JSON' : 'Export node as JSON' }}
+                    </button>
                     <button class="dropdown-item text-danger" @click="deleteNode(contextMenu.nodeId); closeContextMenu()">
                         <i class="fas fa-trash me-2"></i>Delete
                     </button>

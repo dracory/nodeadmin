@@ -2460,6 +2460,8 @@ function initEditorApp() {
                         // Disabled groups disable every member node
                         // (resolved at runtime by the engine).
                         if (g.disabled === true) entry.disabled = true;
+                        // Node-RED group style (fill/stroke/label options)
+                        if (g.style) entry.style = JSON.parse(JSON.stringify(g.style));
                         out.push(entry);
                     });
                 });
@@ -2950,7 +2952,8 @@ function initEditorApp() {
                         w: g.w !== undefined ? g.w : null,
                         h: g.h !== undefined ? g.h : null,
                         env: Array.isArray(g.env) ? g.env : [],
-                        disabled: g.disabled === true
+                        disabled: g.disabled === true,
+                        style: g.style ? JSON.parse(JSON.stringify(g.style)) : undefined
                     };
                 });
                 this.editor.renderGroups();
@@ -3095,6 +3098,191 @@ function initEditorApp() {
             },
 
             /**
+             * Selection-or-node resolution shared by the context menu
+             * actions: when the right-clicked node is part of a larger
+             * selection the whole selection is the target, otherwise the
+             * node alone (same rule as groupSelectedNodes).
+             */
+            selectionMembers(nodeId) {
+                const selected = (this.editor && this.editor.multiselect)
+                    ? this.editor.getSelectedNodes().map(String)
+                    : this.selectedNodeIds;
+                return (nodeId && selected.indexOf(String(nodeId)) !== -1 && selected.length > 1)
+                    ? selected.slice()
+                    : (nodeId ? [String(nodeId)] : []);
+            },
+
+            selectionCount(nodeId) {
+                return this.selectionMembers(nodeId).length;
+            },
+
+            /**
+             * Node-RED parity: export the selected nodes (plus their
+             * internal wires and fully-contained groups) as a Node-RED
+             * flow JSON array onto the clipboard. The conversion runs
+             * server-side through the same nodestore converter as the
+             * whole-flow export, so fragments paste into real Node-RED
+             * too — and re-import here through the Import dialog.
+             */
+            async exportSelection(nodeId) {
+                const ids = this.selectionMembers(nodeId);
+                if (!ids.length || !this.editor) return;
+                const idSet = new Set(ids);
+                const module = this.editor.module;
+                const flow = this.exportFlow([module]);
+                const nodes = flow.nodes.filter(n => idSet.has(String(n.id)));
+                const edges = flow.edges.filter(e => idSet.has(String(e.source)) && idSet.has(String(e.target)));
+                if (!nodes.length) {
+                    this.showToast('Nothing to export', 'warning');
+                    return;
+                }
+                // Groups ride along only when every member is inside the
+                // selection — a partially-selected group would export a
+                // box referencing nodes that do not exist in the fragment.
+                const dfFlow = this.editor.drawflow.drawflow[module] || {};
+                const groups = Object.values(dfFlow.groups || {})
+                    .filter(g => (g.nodeIds || []).length &&
+                        (g.nodeIds || []).every(id => idSet.has(String(id))))
+                    .map(g => {
+                        const entry = {
+                            id: g.id,
+                            childFlow: this.flowIdFor(module),
+                            name: g.name,
+                            x: g.x, y: g.y, w: g.w, h: g.h,
+                            nodeIds: (g.nodeIds || []).map(String),
+                            env: Array.isArray(g.env) ? g.env : []
+                        };
+                        if (g.disabled === true) entry.disabled = true;
+                        if (g.style) entry.style = JSON.parse(JSON.stringify(g.style));
+                        return entry;
+                    });
+                try {
+                    const body = { nodes, edges };
+                    if (groups.length) body.view = { groups };
+                    const data = await this.api('/api/fragment-export-nodered', body);
+                    const json = JSON.stringify(data.flow, null, 2);
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(json)
+                            .then(() => this.setSaveStatus('saved', nodes.length + ' node(s) exported to clipboard'))
+                            .catch(() => this.fallbackCopyJson(json));
+                    } else {
+                        this.fallbackCopyJson(json);
+                    }
+                } catch (err) {
+                    this.showToast('Export failed: ' + err.message, 'danger');
+                }
+            },
+
+            /**
+             * Node-RED parity: merge a pasted Node-RED flow array into
+             * the OPEN flow instead of creating a new workflow. The
+             * server converts the items without persisting; everything
+             * lands in the current tab with fresh ids — the fragment can
+             * be pasted repeatedly without collisions. Positions are
+             * preserved, nudged by one grid step when the paste would
+             * land exactly on top of existing nodes.
+             */
+            async mergeNodeRedFragment(items) {
+                let fragment;
+                try {
+                    fragment = await this.api('/api/fragment-import-nodered', { items });
+                } catch (err) {
+                    this.importError = 'Import failed: ' + err.message;
+                    return;
+                }
+                const nodes = fragment.nodes || [];
+                if (!nodes.length) {
+                    this.importError = 'Nothing importable in the pasted JSON';
+                    return;
+                }
+                this.pushHistory();
+                const module = this.editor.module;
+                const dfFlow = this.editor.drawflow.drawflow[module] || {};
+                const existing = dfFlow.data || {};
+                // Exact-overlap detection: any imported position matching
+                // an existing node shifts the whole fragment one step.
+                const overlap = nodes.some(n => Object.values(existing).some(ex =>
+                    ex.pos_x === (n.position ? n.position.x : 0) &&
+                    ex.pos_y === (n.position ? n.position.y : 0)));
+                const dx = overlap ? 24 : 0, dy = overlap ? 24 : 0;
+                const meta = (typeof this.editor.getModuleMeta === 'function')
+                    ? (this.editor.getModuleMeta(module) || {}) : {};
+
+                const idMap = {}; // backend fragment id -> new drawflow id
+                const skipped = [];
+                nodes.forEach(node => {
+                    if (node.type === 'component') {
+                        // Component definitions are templates, not canvas
+                        // nodes — merging them is out of scope for a
+                        // fragment paste.
+                        skipped.push(node.id);
+                        return;
+                    }
+                    const data = Object.assign({}, node.data || {});
+                    data.childFlow = meta.id || module;
+                    if (meta.label) data.childFlowName = meta.label;
+                    const type = this.findType(node.type);
+                    try {
+                        const drawflowId = this.addNode(
+                            node.type,
+                            (node.data && node.data.name) || (type ? type.name : node.type),
+                            (node.position ? node.position.x : 100) + dx,
+                            (node.position ? node.position.y : 100) + dy,
+                            data
+                        );
+                        idMap[String(node.id)] = String(drawflowId);
+                        this.drawflowToBackend[drawflowId] = String(node.id);
+                        this.backendToDrawflow[String(node.id)] = String(drawflowId);
+                        this.setNodeDisabledDom(drawflowId, this.isNodeDisabledData(data));
+                    } catch (err) {
+                        skipped.push(node.id);
+                        console.warn('fragment import: skipped node ' + node.id + ': ' + (err && err.message));
+                    }
+                });
+                (fragment.edges || []).forEach(edge => {
+                    if (idMap[String(edge.source)] === undefined || idMap[String(edge.target)] === undefined) return;
+                    try {
+                        this.editor.addConnection(
+                            idMap[String(edge.source)],
+                            idMap[String(edge.target)],
+                            edge.sourceKey || 'output_1',
+                            edge.targetKey || 'input_1'
+                        );
+                    } catch (err) {
+                        console.warn('fragment import: skipped edge ' + edge.source + ' -> ' + edge.target +
+                            ': ' + (err && err.message));
+                    }
+                });
+                // Groups: fresh ids, member ids remapped; groups whose
+                // members all failed to import are dropped.
+                const viewGroups = (fragment.view && Array.isArray(fragment.view.groups))
+                    ? fragment.view.groups : [];
+                viewGroups.forEach(g => {
+                    const members = (g.nodeIds || []).map(String)
+                        .filter(id => idMap[id] !== undefined)
+                        .map(id => idMap[id]);
+                    if (!members.length) return;
+                    const gid = this.editor.addGroup(g.name || 'group', members);
+                    const patch = {};
+                    if (g.x !== undefined && g.x !== null) { patch.x = g.x + dx; patch.y = (g.y || 0) + dy; }
+                    if (g.w) { patch.w = g.w; patch.h = g.h; }
+                    if (g.style) patch.style = g.style;
+                    if (Object.keys(patch).length) this.editor.updateGroup(gid, patch);
+                    if (g.disabled === true) {
+                        const store = this.editor.drawflow.drawflow[module];
+                        if (store.groups && store.groups[gid]) store.groups[gid].disabled = true;
+                    }
+                });
+                if (skipped.length) {
+                    this.showToast('Imported with ' + skipped.length + ' skipped item(s) — see console', 'warning');
+                }
+                this.hideModal(this.$refs.importModal);
+                this.markViewDirty();
+                this.recomputeDirty();
+                this.setSaveStatus('saved', Object.keys(idMap).length + ' node(s) imported — press Save to persist');
+            },
+
+            /**
              * Open the Import modal
              */
             openImportModal() {
@@ -3114,10 +3302,23 @@ function initEditorApp() {
                     this.importError = 'Invalid JSON: ' + err.message;
                     return;
                 }
-                // A top-level array is a Node-RED flow export — hand it
-                // to the backend converter (component definitions and
-                // instances come along) and open the imported workflow.
+                // A top-level array is a Node-RED flow export. With a
+                // workflow open, single-tab fragments merge into the
+                // current tab with fresh ids (Node-RED import parity —
+                // this is how selection fragments move between flows).
+                // Multi-tab exports and subflow definitions carry
+                // structure a flat merge would destroy, and empty-state
+                // imports have nothing to merge into: both keep the
+                // create-new-workflow behavior.
                 if (Array.isArray(parsed)) {
+                    const zs = new Set(parsed
+                        .filter(o => o && o.type !== 'tab' && o.type !== 'subflow' && o.type !== 'group')
+                        .map(o => String(o.z || '')));
+                    const rich = parsed.some(o => o && o.type === 'subflow') || zs.size > 1;
+                    if (this.selectedWorkflow && this.editor && !rich) {
+                        this.mergeNodeRedFragment(parsed);
+                        return;
+                    }
                     this.importNodeRedFlow(parsed);
                     return;
                 }

@@ -1086,6 +1086,54 @@ func TestNodeREDImportExport(t *testing.T) {
 	apiError(t, env, "export missing workflow")
 }
 
+
+func TestNodeREDFragmentImportExport(t *testing.T) {
+	a := New(newTestStore(t), nil)
+
+	// Fragment export: a node/edge subset in the workflow-save shape
+	// converts to the Node-RED flow array without any stored workflow.
+	env, _ := postAPI(t, a, "/api/fragment-export-nodered", map[string]interface{}{
+		"nodes": []map[string]interface{}{
+			{"id": "n1", "type": "inject", "position": map[string]interface{}{"x": 10, "y": 20}, "data": map[string]interface{}{"name": "tick"}},
+			{"id": "n2", "type": "debug", "position": map[string]interface{}{"x": 200, "y": 20}, "data": map[string]interface{}{}},
+		},
+		"edges": []map[string]interface{}{
+			{"id": "e1", "source": "n1", "sourceKey": "output_1", "target": "n2", "targetKey": "input_1"},
+		},
+	})
+	flow, _ := apiData(t, env, "/api/fragment-export-nodered")["flow"].([]interface{})
+	if len(flow) == 0 {
+		t.Fatal("fragment export returned empty flow")
+	}
+	// The wire must survive the conversion as Node-RED wires.
+	raw, _ := json.Marshal(flow)
+	if !strings.Contains(string(raw), "wires") {
+		t.Fatalf("fragment export lost the wire: %s", raw)
+	}
+
+	// Fragment import: converts back to the node/edge model WITHOUT
+	// persisting a workflow — the store must stay empty.
+	env, _ = postAPI(t, a, "/api/fragment-import-nodered", map[string]interface{}{
+		"items": json.RawMessage(raw),
+	})
+	data := apiData(t, env, "/api/fragment-import-nodered")
+	nodes, _ := data["nodes"].([]interface{})
+	edges, _ := data["edges"].([]interface{})
+	if len(nodes) != 2 || len(edges) != 1 {
+		t.Fatalf("fragment import round-trip: %d nodes, %d edges", len(nodes), len(edges))
+	}
+	list, err := a.store.WorkflowList(context.Background(), nodestore.WorkflowQuery())
+	if err != nil || len(list) != 0 {
+		t.Fatalf("fragment import must not persist: list=%v err=%v", len(list), err)
+	}
+
+	env, _ = postAPI(t, a, "/api/fragment-export-nodered", map[string]interface{}{})
+	apiError(t, env, "fragment export without nodes")
+
+	env, _ = postAPI(t, a, "/api/fragment-import-nodered", map[string]interface{}{})
+	apiError(t, env, "fragment import without items")
+}
+
 func TestChildFlowExportImportErrors(t *testing.T) {
 	store := newTestStore(t)
 	a := New(store, nil)
