@@ -208,7 +208,7 @@ function initEditorApp() {
                 // Group properties modal (group_properties): edit state
                 // for the group targeted by a label double-click;
                 // members is a resolved read-only [{id, label}] list.
-                groupEdit: { id: null, name: '', disabled: false, members: [] },
+                groupEdit: { id: null, name: '', disabled: false, members: [], styleLabel: true, styleLabelPosition: 'nw', styleStroke: '#0d6efd', styleFill: '#0d6efd', styleFillNone: false, styleLabelColor: '#0d6efd', strokeSet: false, fillSet: false, colorSet: false },
                 // Flow tabs (task 11): each tab maps to a Drawflow child flow.
                 // Since the child flow navigator landed, tabs are only the
                 // OPEN childFlows (VS Code model) — the sidebar tree lists
@@ -2570,6 +2570,7 @@ function initEditorApp() {
              */
             openGroupProps(group) {
                 if (!group) return;
+                const st = group.style || {};
                 this.groupEdit = {
                     id: group.id,
                     name: group.name || '',
@@ -2578,7 +2579,22 @@ function initEditorApp() {
                         const n = this.editor.getNodeFromId(id);
                         const label = (n && n.data && (n.data.name || n.data.label)) || (n && n.name) || id;
                         return { id: String(id), label: label };
-                    })
+                    }),
+                    // Node-RED group style parity. The color fields show
+                    // effective defaults but only write back when the key
+                    // already existed or the user touched the control —
+                    // the CSS default look is translucent, so writing the
+                    // solid display color unconditionally would visibly
+                    // restyle every group merely for opening the modal.
+                    styleLabel: st.label !== false,
+                    styleLabelPosition: st['label-position'] || 'nw',
+                    styleStroke: st.stroke || '#0d6efd',
+                    styleFill: (st.fill && st.fill !== 'none') ? st.fill : '#0d6efd',
+                    styleFillNone: st.fill === 'none',
+                    styleLabelColor: st.color || '#0d6efd',
+                    strokeSet: st.stroke !== undefined,
+                    fillSet: st.fill !== undefined,
+                    colorSet: st.color !== undefined
                 };
                 bootstrap.Modal.getOrCreateInstance(this.$refs.groupPropsModal).show();
             },
@@ -2597,7 +2613,18 @@ function initEditorApp() {
                 const flow = this.editor.drawflow.drawflow[this.editor.module];
                 const g = flow && flow.groups ? flow.groups[edit.id] : null;
                 if (g) g.disabled = edit.disabled === true;
-                this.editor.updateGroup(edit.id, { name: edit.name });
+                // Label/position write unconditionally — their defaults
+                // (shown, nw) render identically to the unset state, so
+                // no spurious restyle. Colors write only when the key
+                // predates the edit or the control was touched.
+                const style = {
+                    label: edit.styleLabel,
+                    'label-position': edit.styleLabelPosition
+                };
+                if (edit.strokeSet) style.stroke = edit.styleStroke;
+                if (edit.fillSet) style.fill = edit.styleFillNone ? 'none' : edit.styleFill;
+                if (edit.colorSet) style.color = edit.styleLabelColor;
+                this.editor.updateGroup(edit.id, { name: edit.name, style: style });
                 this.refreshDisabledDom();
                 this.hideModal(this.$refs.groupPropsModal);
             },

@@ -1861,6 +1861,70 @@
                         <input type="text" class="form-control" v-model="groupEdit.name"
                                @keyup.enter="saveGroupProps">
                     </div>
+
+                    <!-- Node-RED group style parity: outline/fill colors,
+                         label visibility, color and compass position. Color
+                         inputs flag their key as user-set so untouched
+                         groups keep the CSS default translucency. -->
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold"><i class="fas fa-palette me-1"></i>Style</label>
+                        <div class="row g-2 align-items-center mb-2">
+                            <div class="col-4 text-muted small">Outline</div>
+                            <div class="col-8">
+                                <input type="color" class="form-control form-control-color form-control-sm"
+                                       v-model="groupEdit.styleStroke"
+                                       @input="groupEdit.strokeSet = true" title="Outline color">
+                            </div>
+                        </div>
+                        <div class="row g-2 align-items-center">
+                            <div class="col-4 text-muted small">Fill</div>
+                            <div class="col-5">
+                                <input type="color" class="form-control form-control-color form-control-sm"
+                                       v-model="groupEdit.styleFill"
+                                       :disabled="groupEdit.styleFillNone"
+                                       @input="groupEdit.fillSet = true" title="Fill color">
+                            </div>
+                            <div class="col-3 form-check mb-0">
+                                <input type="checkbox" class="form-check-input" id="groupFillNoneCheck"
+                                       v-model="groupEdit.styleFillNone"
+                                       @change="groupEdit.fillSet = true">
+                                <label class="form-check-label small" for="groupFillNoneCheck">none</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold"><i class="fas fa-tag me-1"></i>Label</label>
+                        <div class="row g-2 align-items-center">
+                            <div class="col-4">
+                                <div class="form-check mb-0">
+                                    <input type="checkbox" class="form-check-input" id="groupLabelShowCheck"
+                                           v-model="groupEdit.styleLabel">
+                                    <label class="form-check-label small" for="groupLabelShowCheck">Show</label>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <input type="color" class="form-control form-control-color form-control-sm"
+                                       v-model="groupEdit.styleLabelColor"
+                                       :disabled="!groupEdit.styleLabel"
+                                       @input="groupEdit.colorSet = true" title="Label color">
+                            </div>
+                            <div class="col-4">
+                                <select class="form-select form-select-sm" v-model="groupEdit.styleLabelPosition"
+                                        :disabled="!groupEdit.styleLabel" title="Label position">
+                                    <option value="nw">top left</option>
+                                    <option value="n">top</option>
+                                    <option value="ne">top right</option>
+                                    <option value="w">left</option>
+                                    <option value="e">right</option>
+                                    <option value="sw">bottom left</option>
+                                    <option value="s">bottom</option>
+                                    <option value="se">bottom right</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="mb-3 form-check">
                         <input type="checkbox" class="form-check-input" id="groupDisabledCheck"
                                v-model="groupEdit.disabled">
