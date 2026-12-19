@@ -1,11 +1,14 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1086,6 +1089,71 @@ func TestNodeREDImportExport(t *testing.T) {
 	apiError(t, env, "export missing workflow")
 }
 
+func TestWorkflowExportGolang(t *testing.T) {
+	a := New(newTestStore(t), nil)
+
+	flow := []map[string]interface{}{
+		{"id": "tab1", "type": "tab", "label": "Main Flow"},
+		{"id": "n1", "type": "inject", "z": "tab1", "name": "tick", "wires": []any{[]any{"n2"}}},
+		{"id": "n2", "type": "debug", "z": "tab1", "wires": []any{}},
+	}
+	raw, _ := json.Marshal(flow)
+	env, _ := postAPI(t, a, "/api/workflow-import-nodered", map[string]interface{}{
+		"name": "My Test Flow",
+		"flow": json.RawMessage(raw),
+	})
+	created := apiData(t, env, "/api/workflow-import-nodered")["workflow"].(map[string]interface{})
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatal("import produced no workflow id")
+	}
+
+	env, _ = postAPI(t, a, "/api/workflow-export-golang", map[string]interface{}{"id": id})
+	data := apiData(t, env, "/api/workflow-export-golang")
+	zipB64, _ := data["zip"].(string)
+	if zipB64 == "" {
+		t.Fatal("export returned no zip payload")
+	}
+	if fn, _ := data["filename"].(string); !strings.HasSuffix(fn, "-golang.zip") {
+		t.Fatalf("filename = %q", fn)
+	}
+
+	zipBytes, err := base64.StdEncoding.DecodeString(zipB64)
+	if err != nil {
+		t.Fatalf("zip base64: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	if err != nil {
+		t.Fatalf("zip reader: %v", err)
+	}
+	if len(zr.File) < 4 {
+		t.Fatalf("expected at least doc/types/workflow/view files, got %d", len(zr.File))
+	}
+	var sawWorkflow bool
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, ".go") {
+			t.Fatalf("non-go file in zip: %s", f.Name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatalf("open %s: %v", f.Name, err)
+		}
+		content, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		if !strings.Contains(string(content), "package my_test_flow") {
+			t.Fatalf("%s missing package clause", f.Name)
+		}
+		if f.Name == "workflow.go" {
+			sawWorkflow = strings.Contains(string(content), "nodestore.NewWorkflow")
+		}
+	}
+	if !sawWorkflow {
+		t.Fatal("workflow.go missing NewWorkflow assembly")
+	}
+
+	env, _ = postAPI(t, a, "/api/workflow-export-golang", map[string]interface{}{"id": "missing"})
+	apiError(t, env, "golang export missing workflow")
+}
 
 func TestNodeREDFragmentImportExport(t *testing.T) {
 	a := New(newTestStore(t), nil)

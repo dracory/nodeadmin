@@ -169,6 +169,7 @@ func (a *Api) buildRoutes() *http.ServeMux {
 	// Node-RED + child flow import/export
 	mux.HandleFunc("POST /api/workflow-import-nodered", a.importNodeRED)
 	mux.HandleFunc("POST /api/workflow-export-nodered", a.exportNodeRED)
+	mux.HandleFunc("POST /api/workflow-export-golang", a.exportGolang)
 	mux.HandleFunc("POST /api/fragment-import-nodered", a.fragmentImportNodeRED)
 	mux.HandleFunc("POST /api/fragment-export-nodered", a.fragmentExportNodeRED)
 	mux.HandleFunc("POST /api/child-flow-export", a.exportChildFlow)

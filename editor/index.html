@@ -942,7 +942,12 @@
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li><a class="dropdown-item" href="#" @click.prevent="exportFlowJson">
-                                <i class="fas fa-file-export me-2"></i>Export
+                                <i class="fas fa-file-export me-2"></i>Export as JSON
+                            </a></li>
+                            <li><a class="dropdown-item" href="#" :class="{ disabled: !selectedWorkflow }"
+                                    :disabled="!selectedWorkflow"
+                                    @click.prevent="selectedWorkflow && exportFlowGo()">
+                                <i class="fas fa-file-code me-2"></i>Export as Go
                             </a></li>
                             <li><a class="dropdown-item" href="#" @click.prevent="openImportModal">
                                 <i class="fas fa-file-import me-2"></i>Import

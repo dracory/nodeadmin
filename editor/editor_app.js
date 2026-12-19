@@ -3106,6 +3106,34 @@ function initEditorApp() {
             },
 
             /**
+             * Export the workflow as a Go builder declaration package
+             * (nodestore.ExportGolang) and download it as a zip.
+             */
+            async exportFlowGo() {
+                if (!this.selectedWorkflow) return;
+                try {
+                    if (this.dirty) await this.saveWorkflow(true);
+                    const data = await this.api('/api/workflow-export-golang', { id: this.selectedWorkflow.id });
+                    if (!data.zip) throw new Error('empty export');
+                    const bin = atob(data.zip);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const blob = new Blob([bytes], { type: 'application/zip' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = data.filename || 'workflow-golang.zip';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    this.setSaveStatus('saved', 'Go export downloaded (' + (data.files || '?') + ' files)');
+                } catch (err) {
+                    this.showToast('Go export failed: ' + err.message, 'danger');
+                }
+            },
+
+            /**
              * Clipboard fallback for non-secure contexts
              */
             fallbackCopyJson(text) {

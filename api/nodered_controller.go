@@ -1,8 +1,12 @@
 package api
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	guapi "github.com/dracory/api"
 
@@ -168,4 +172,106 @@ func (a *Api) exportNodeRED(w http.ResponseWriter, r *http.Request) {
 	respond(w, guapi.SuccessWithData("flow exported successfully", map[string]any{
 		"flow": flow,
 	}))
+}
+
+// exportGolang converts a stored workflow into a Go builder declaration
+// via nodestore.ExportGolang — the same emitter cmd/flow-declare-gen
+// uses — and returns the package as a base64 zip for download. The zip
+// holds the generated .go files at its root.
+func (a *Api) exportGolang(w http.ResponseWriter, r *http.Request) {
+	var req idRequest
+	if err := bindJSON(r, &req); err != nil {
+		respond(w, guapi.Error(err.Error()))
+		return
+	}
+	workflow, err := a.store.WorkflowFindByID(r.Context(), req.ID)
+	if err != nil {
+		respond(w, guapi.Error(err.Error()))
+		return
+	}
+	if workflow == nil {
+		respond(w, guapi.Error("workflow not found"))
+		return
+	}
+
+	export, err := nodestore.ExportGolang(workflow, goPackageName(workflow.GetName()))
+	if err != nil {
+		respond(w, guapi.Error(err.Error()))
+		return
+	}
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range export.Files {
+		entry, err := zw.Create(f.Name)
+		if err != nil {
+			respond(w, guapi.Error(err.Error()))
+			return
+		}
+		if _, err := entry.Write([]byte(f.Content)); err != nil {
+			respond(w, guapi.Error(err.Error()))
+			return
+		}
+	}
+	if err := zw.Close(); err != nil {
+		respond(w, guapi.Error(err.Error()))
+		return
+	}
+
+	respond(w, guapi.SuccessWithData("flow exported as Go successfully", map[string]any{
+		"filename": goExportFilename(workflow.GetName()),
+		"zip":      base64.StdEncoding.EncodeToString(buf.Bytes()),
+		"files":    len(export.Files),
+		"stripped": len(export.Stripped),
+	}))
+}
+
+// goPackageName derives a valid Go package identifier from a workflow
+// name: lowercase, non-alphanumerics collapse to underscores, digits may
+// not lead.
+func goPackageName(name string) string {
+	var b strings.Builder
+	lastUnderscore := true
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastUnderscore = false
+		default:
+			if !lastUnderscore {
+				b.WriteByte('_')
+				lastUnderscore = true
+			}
+		}
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		return "flowexport"
+	}
+	if out[0] >= '0' && out[0] <= '9' {
+		out = "flow" + out
+	}
+	if len(out) > 40 {
+		out = strings.TrimRight(out[:40], "_")
+	}
+	return out
+}
+
+// goExportFilename derives the downloaded zip's file name from the
+// workflow name.
+func goExportFilename(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		out = "workflow"
+	}
+	return out + "-golang.zip"
 }
