@@ -7,12 +7,12 @@ require (
 	github.com/chromedp/chromedp v0.14.2
 	github.com/dracory/api v1.8.0
 	github.com/dracory/cdn v1.13.0
-	github.com/dracory/entitystore v1.27.4
+	github.com/dracory/entitystore v1.28.1
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.64.0
-	github.com/dracory/nodebase v0.27.0
-	github.com/dracory/noderunner v0.27.0
-	github.com/dracory/nodestore v0.27.0
+	github.com/dracory/nodebase v0.28.0
+	github.com/dracory/noderunner v0.28.0
+	github.com/dracory/nodestore v0.28.0
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.64.0
 )
@@ -30,8 +30,8 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/coder/websocket v1.8.17 // indirect
-	github.com/dlclark/regexp2/v2 v2.18.0 // indirect
-	github.com/dop251/goja v0.0.0-20261227223636-5aa26726fbbb // indirect
+	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
+	github.com/dop251/goja v0.0.0-20261229123615-bc4beeab621b // indirect
 	github.com/dracory/dataobject v1.8.1 // indirect
 	github.com/dracory/llm v1.10.0 // indirect
 	github.com/dromara/carbon/v2 v2.7.3 // indirect
@@ -49,7 +49,7 @@ require (
 	github.com/gobwas/ws v1.4.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5 // indirect
+	github.com/google/pprof v0.0.0-20261229172543-bc282936bd86 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
