@@ -69,6 +69,15 @@ type Options struct {
 	// (default: "/nodes").
 	NodeAdminURL string
 
+	// EndpointBasePath is the public base path under which
+	// listener:"main" node endpoints (httpTrigger/submitIn) are
+	// served — used by the editor's endpoint preview so it shows the
+	// URL a client actually calls. Empty means the nodeadmin mount
+	// itself (NodeAdminURL), matching the built-in endpoint router.
+	// Hosts that wire the engine's shared HTTPRouter to a public
+	// catch-all (e.g. the site root) must set this — "/" for root.
+	EndpointBasePath string
+
 	// Engine is the engine deployed workflows run in, expressed as the
 	// narrow api.EngineInterface contract — nodeadmin does not depend
 	// on a concrete runner (GOD ruling 2026-11-24; the stock
@@ -352,6 +361,24 @@ func (a *admin) HTTPRouter() nodebase.HTTPRouter {
 	return a.endpoints
 }
 
+// endpointBase is the public base path listener:"main" endpoints are
+// served under: the configured EndpointBasePath, or the nodeadmin
+// mount when unset (built-in router parity).
+func (a *admin) endpointBase() string {
+	if a.opts.EndpointBasePath != "" {
+		return a.opts.EndpointBasePath
+	}
+	return a.opts.NodeAdminURL
+}
+
+// editorSection builds the editor section carrying the endpoint base
+// so the served app script can render correct listener:"main" URLs.
+func (a *admin) editorSection() *editor.Section {
+	s := editor.New(a.opts.Store, !a.opts.DisableChrome)
+	s.EndpointBase = a.endpointBase()
+	return s
+}
+
 // Handle is the single admin-surface entry point: config values are
 // injected into the request context, then the ?controller= query
 // parameter is looked up in the routes map.
@@ -359,6 +386,7 @@ func (a *admin) Handle(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), shared.KeyEndpoint, r.URL.Path)
 	ctx = context.WithValue(ctx, shared.KeyAdminHomeURL, a.opts.AdminHomeURL)
 	ctx = context.WithValue(ctx, shared.KeyNodeAdminURL, a.opts.NodeAdminURL)
+	ctx = context.WithValue(ctx, shared.KeyEndpointBase, a.endpointBase())
 	r = r.WithContext(ctx)
 
 	controller := strings.TrimSpace(r.URL.Query().Get("controller"))
@@ -388,7 +416,7 @@ func (a *admin) buildRoutes() map[string]func(w http.ResponseWriter, r *http.Req
 		shared.CONTROLLER_WORKFLOWS: func(w http.ResponseWriter, r *http.Request) { workflows.UI(uiConfig).Workflows(w, r) },
 		shared.CONTROLLER_NODES:     func(w http.ResponseWriter, r *http.Request) { nodes.UI(uiConfig).Nodes(w, r) },
 		shared.CONTROLLER_MESSAGES:  func(w http.ResponseWriter, r *http.Request) { messages.UI(uiConfig).Messages(w, r) },
-		shared.CONTROLLER_EDITOR:    editor.New(a.opts.Store, !a.opts.DisableChrome).Editor,
+		shared.CONTROLLER_EDITOR:    a.editorSection().Editor,
 		shared.CONTROLLER_SETTINGS:  func(w http.ResponseWriter, r *http.Request) { a.settings.UI(uiConfig).SettingsManager(w, r) },
 	}
 }

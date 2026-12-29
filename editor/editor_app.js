@@ -3987,7 +3987,12 @@ function initEditorApp() {
 
                 const listener = this.editingNodeForm.listener || 'own';
                 if (listener === 'main') {
-                    const mount = String(window.location.pathname || '/').replace(/\/+$/, '');
+                    // __endpointBase is injected by the editor server:
+                    // the public base listener:"main" routes are served
+                    // under (Options.EndpointBasePath). Falls back to
+                    // the page path for standalone mounts.
+                    const base = window.__endpointBase !== undefined ? window.__endpointBase : window.location.pathname;
+                    const mount = String(base || '/').replace(/\/+$/, '');
                     return {
                         label: 'Full endpoint on the main application listener',
                         url: window.location.origin + mount + path

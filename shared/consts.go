@@ -5,6 +5,7 @@ const (
 	KeyEndpoint     = "endpoint"
 	KeyAdminHomeURL = "admin_home_url"
 	KeyNodeAdminURL = "node_admin_url"
+	KeyEndpointBase = "endpoint_base"
 )
 
 // ?controller= dispatch names

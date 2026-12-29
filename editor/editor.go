@@ -8,6 +8,7 @@ package editor
 import (
 	_ "embed"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/dracory/nodeadmin/shared"
@@ -87,6 +88,11 @@ type Section struct {
 	// section pills (true) or emits the page bare for a host that
 	// owns the outer chrome (false) — Options.DisableChrome.
 	chrome bool
+	// EndpointBase is the public base path listener:"main" endpoints
+	// are served under (Options.EndpointBasePath resolved by
+	// nodeadmin). Empty falls back to the request's endpoint-base
+	// context value, then the nodeadmin mount.
+	EndpointBase string
 }
 
 // New builds the editor section. chrome=false emits the editor page
@@ -120,6 +126,19 @@ func (s *Section) Editor(w http.ResponseWriter, r *http.Request) {
 	case "appjs":
 		js := strings.ReplaceAll(editorAppJS, "'/api/", "'"+apiBase)
 		js = strings.ReplaceAll(js, `"/api/`, `"`+apiBase)
+		// listener:"main" endpoint preview base: the host-declared
+		// public mount (Options.EndpointBasePath), not the editor's
+		// own URL path — hosts serving flow routes on a public
+		// catch-all (e.g. site root) would otherwise preview
+		// /admin/flows/<path> URLs that 404.
+		endpointBase, _ := r.Context().Value(shared.KeyEndpointBase).(string)
+		if endpointBase == "" {
+			endpointBase = s.EndpointBase
+		}
+		if endpointBase == "" {
+			endpointBase = endpoint
+		}
+		js = "window.__endpointBase=" + strconv.Quote(endpointBase) + ";\n" + js
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write([]byte(js))
 		return
