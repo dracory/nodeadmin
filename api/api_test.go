@@ -804,6 +804,33 @@ func TestNodeTypesAndSchema(t *testing.T) {
 	apiError(t, env, "unknown schema")
 }
 
+// TestNodeSchemaServesDurabilityOverride verifies the shared schema
+// injection: every node type's edit-modal schema carries the tri-state
+// durability property, including custom-registered types.
+func TestNodeSchemaServesDurabilityOverride(t *testing.T) {
+	a := New(newTestStore(t), nil)
+
+	for _, nodeType := range []string{"queue", "junction", "httpRequest", "x-custom2"} {
+		if nodeType == "x-custom2" {
+			RegisterNodeSchema("x-custom2", map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]any{"label": map[string]any{"type": "string"}},
+			})
+		}
+		env, _ := postAPI(t, a, "/api/node-schema-fetch", map[string]interface{}{"type": nodeType})
+		schema, _ := apiData(t, env, "/api/node-schema-fetch")["schema"].(map[string]interface{})
+		properties, _ := schema["properties"].(map[string]interface{})
+		durability, _ := properties["durability"].(map[string]interface{})
+		if durability == nil {
+			t.Fatalf("%s schema missing injected durability property: %v", nodeType, properties)
+		}
+		enum, _ := durability["enum"].([]interface{})
+		if len(enum) != 3 {
+			t.Fatalf("%s durability enum = %v, want inherit/durable/ephemeral", nodeType, enum)
+		}
+	}
+}
+
 func TestQueueSchemaIsServedForEditorForm(t *testing.T) {
 	a := New(newTestStore(t), nil)
 

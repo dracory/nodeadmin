@@ -99,6 +99,9 @@ func (a *Api) getNodeSchema(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("node type not found"))
 		return
 	}
+	// One shared injection point: every node type's edit modal exposes
+	// the tri-state durability override (see nodebase durability.go).
+	schema = nodebase.WithDurabilitySchema(schema)
 
 	respond(w, guapi.SuccessWithData("schema retrieved successfully", map[string]any{
 		"schema": schema,
