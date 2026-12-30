@@ -3886,7 +3886,12 @@ function initEditorApp() {
                         defaultType: prop.defaultType || (prop.typedInputTypes && prop.typedInputTypes[0]) || 'string',
                         // items rows may carry a "→ N" port indicator so
                         // rule lists read like Node-RED's output mapping.
-                        rowIndexBadge: prop.rowIndexBadge === true
+                        rowIndexBadge: prop.rowIndexBadge === true,
+                        // dropKeys lists legacy/interop data keys this
+                        // field supersedes — deleted from the node on
+                        // save so stale spellings cannot diverge (e.g.
+                        // Node-RED's "url" once "path" is written).
+                        dropKeys: Array.isArray(prop.dropKeys) ? prop.dropKeys : null
                     });
                     form[key] = value;
                     // typedinput type sibling: adopt the persisted type
@@ -4359,6 +4364,9 @@ function initEditorApp() {
                         if (f.typeField) {
                             data[f.typeField] = this.editingNodeForm[f.typeField];
                         }
+                        // Legacy keys this field supersedes are removed
+                        // on save — the form is the migration point.
+                        (f.dropKeys || []).forEach(k => { delete data[k]; });
                     }
                     this.editingNodeFormErrors = errors;
                     if (Object.keys(errors).length) return;
