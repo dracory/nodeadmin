@@ -3688,6 +3688,81 @@ function initEditorApp() {
                 return aliases[value] || value;
             },
 
+            canonicalPropertyScope(value) {
+                return value === 'message' ? 'msg' : value;
+            },
+
+            canonicalTypeForVocabulary(value, types) {
+                if (!Array.isArray(types)) return value;
+                if (types.indexOf(value) !== -1) return value;
+                if (value === 'message' && types.indexOf('msg') !== -1) return 'msg';
+                const canonical = this.canonicalValueType(value);
+                return types.indexOf(canonical) !== -1 ? canonical : value;
+            },
+
+            normalizeLegacyChangeRuleRow(row, itemKeys) {
+                if (!itemKeys.field || !itemKeys.op) return;
+                const isReplace = row.t === 'change' || row.op === 'change' || row.op === 'replace';
+                const fieldScope = this.canonicalPropertyScope(row.pt || 'msg');
+                const valueType = this.canonicalValueType(row.tot || '');
+                if (row.p !== undefined && row.field === undefined) {
+                    row.field = this.legacyChangeField(row.p, fieldScope);
+                }
+                if (row.pt && row.fieldType === undefined) {
+                    row.fieldType = fieldScope;
+                }
+                if (row.tot && row.valueType === undefined) {
+                    row.valueType = valueType;
+                }
+                if (row.to !== undefined) {
+                    if (isReplace) {
+                        if (row.replacement === undefined) row.replacement = row.to;
+                    } else if (row.value === undefined) {
+                        let value = row.to;
+                        const copiesMessagePath = row.op === 'set' && valueType === 'message';
+                        const movesMessagePath = row.op === 'move' && (!valueType || valueType === 'message');
+                        if (copiesMessagePath || movesMessagePath) {
+                            value = this.legacyChangeField(value, 'msg');
+                        }
+                        row.value = value;
+                    }
+                }
+                if (row.from !== undefined && row.pattern === undefined) {
+                    row.pattern = this.legacyChangePattern(row.from, row.fromt);
+                }
+                ['p', 'pt', 'to', 'tot', 'from', 'fromt'].forEach(k => { delete row[k]; });
+                if (row.op === 'change') row.op = 'replace';
+            },
+
+            legacyChangeField(path, scope) {
+                const value = String(path === undefined || path === null ? '' : path);
+                if (value === '') return '';
+                if (scope === 'flow' || scope === 'global') return value;
+                if (value === 'payload') return 'payload';
+                if (value.startsWith('payload.')) return value.substring('payload.'.length);
+                return 'msg.' + value;
+            },
+
+            legacyChangePattern(from, fromType) {
+                const source = String(from === undefined || from === null ? '' : from);
+                if (fromType === 'str' || fromType === 'string') {
+                    return source.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+                }
+                if (source.length > 1 && source[0] === '/') {
+                    const end = source.lastIndexOf('/');
+                    if (end > 0) {
+                        const pattern = source.slice(1, end);
+                        const flags = source.slice(end + 1);
+                        let goFlags = '';
+                        for (const flag of flags) {
+                            if (flag === 'i' || flag === 'm' || flag === 's') goFlags += flag;
+                        }
+                        return goFlags ? '(?' + goFlags + ')' + pattern : pattern;
+                    }
+                }
+                return source;
+            },
+
             /**
              * Normalize one sub-property of an array item into a row
              * field {key,title,field,options,typeField,types,default,
@@ -3819,6 +3894,7 @@ function initEditorApp() {
                                 if (row[native] === undefined) row[native] = row[legacy];
                                 delete row[legacy];
                             });
+                            this.normalizeLegacyChangeRuleRow(row, itemKeys);
                         });
                         // Fill missing typeField values on loaded rows.
                         value.forEach(row => {
@@ -3826,8 +3902,7 @@ function initEditorApp() {
                                 if (sf.typeField && row[sf.typeField] === undefined) {
                                     row[sf.typeField] = sf.defaultType;
                                 } else if (sf.typeField && sf.types.indexOf(row[sf.typeField]) === -1) {
-                                    const canonical = this.canonicalValueType(row[sf.typeField]);
-                                    if (sf.types.indexOf(canonical) !== -1) row[sf.typeField] = canonical;
+                                    row[sf.typeField] = this.canonicalTypeForVocabulary(row[sf.typeField], sf.types);
                                 }
                             });
                         });
