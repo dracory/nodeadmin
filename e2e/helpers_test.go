@@ -107,9 +107,10 @@ func newTestServer(t *testing.T, dbPath string) *testServer {
 
 	engine := noderunner.NewWorkflowEngine()
 	nodeAdmin, err := nodeadmin.New(nodeadmin.Options{
-		Store:        nodeStore,
-		Engine:       engine,
-		NodeAdminURL: "/",
+		Store:            nodeStore,
+		Engine:           engine,
+		NodeAdminURL:     "/",
+		EndpointBasePath: "/admin/nodes",
 	})
 	require.NoError(t, err)
 
