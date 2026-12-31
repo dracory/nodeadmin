@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	_ "github.com/dracory/nodebase/contrib/sqlstringformat"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,6 +87,72 @@ func TestEditorFunctionCodeEditor(t *testing.T) {
 		return data.func === "msg.payload = 42;\nreturn msg;" &&
 			data.initialize === "context.set('booted', true);"; })()`),
 		"saveNodeProperties must round-trip CodeMirror values into node.data")
+
+	if errs := w.errors(); len(errs) > 0 {
+		t.Fatalf("console errors on editor: %v", errs)
+	}
+}
+
+// TestEditorSQLStringFormatCodeEditor covers the sqlstring-format query
+// field regression: it must mount the multiline CodeMirror editor with
+// SQL highlighting instead of rendering as a single-line text input.
+func TestEditorSQLStringFormatCodeEditor(t *testing.T) {
+	srv := newTestServer(t, t.TempDir()+"/e2e-sqlstring-code-editor.db")
+	defer srv.close()
+	browser := newBrowser(t)
+
+	created := apiPost(t, srv.srv.URL, "/api/workflow-create",
+		map[string]any{"name": "E2E SQL String Code Editor", "nodes": []any{}, "edges": []any{}})
+	wf, _ := created["workflow"].(map[string]any)
+	require.NotNil(t, wf)
+	id, _ := wf["id"].(string)
+	require.NotEmpty(t, id)
+
+	page, w := mustPage(t, browser, srv.browserURL("/?controller=editor&workflow="+id))
+	waitVueApp(t, page)
+	vm := `document.getElementById('app').__vue_app__._instance.proxy`
+
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`; return vm.selectedWorkflow && String(vm.selectedWorkflow.id) === `+js(id)+`; })()`,
+		"workflow to be selected")
+	require.True(t, evalBool(t, page, `typeof CodeMirror !== 'undefined'`),
+		"vendored CodeMirror bundle must load")
+
+	var nodeID any
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		const n = vm.addNode('sqlstring-format', 'sqlstring-format', 140, 140);
+		try { vm.openNodeProperties(n); } catch (e) { return 'open: '+e.stack; }
+		return n;
+	})()`, &nodeID))
+
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`;
+			return vm.editingNodeSchema && !!vm.codeEditorInst.query; })()`,
+		"sqlstring-format query code editor to mount")
+
+	require.True(t, evalBool(t, page, `(function(){
+		const vm = `+vm+`;
+		return vm.codeEditorInst.query.getOption('mode') === 'sql' &&
+			!!document.querySelector('#nodePropsModal .code-editor-host[data-code-field="query"] .CodeMirror');
+	})()`), "query must use a SQL-highlighted CodeMirror editor")
+
+	const query = "SELECT *\nFROM Users\nWHERE id = ?\nAND name = ?"
+	var failure string
+	require.NoError(t, eval(page, `(function(){
+		const vm = `+vm+`;
+		try {
+			vm.codeEditorInst.query.setValue(`+js(query)+`);
+			vm.saveNodeProperties();
+		} catch (e) { return 'save failed: ' + (e && e.stack || e); }
+		return ''; })()`, &failure))
+	require.Empty(t, failure)
+
+	require.True(t, evalBool(t, page, `(function(){
+		const vm = `+vm+`;
+		const data = vm.editor.getNodeFromId(`+js(fmt.Sprint(nodeID))+`).data;
+		return data.query === `+js(query)+`; })()`),
+		"saveNodeProperties must round-trip the multiline query into node.data")
 
 	if errs := w.errors(); len(errs) > 0 {
 		t.Fatalf("console errors on editor: %v", errs)
