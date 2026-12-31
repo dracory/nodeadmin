@@ -5823,6 +5823,43 @@ function initEditorApp() {
                 this.editor.centerNode(nodeId);
             },
 
+            findNodeOwner(nodeId) {
+                const df = (this.editor && this.editor.drawflow.drawflow) || {};
+                const id = String(nodeId);
+                return Object.keys(df).find(name =>
+                    df[name] && df[name].data && df[name].data[id]) || null;
+            },
+
+            componentDefFlowForInstance(flowName, instanceId) {
+                const df = (this.editor && this.editor.drawflow.drawflow) || {};
+                const node = df[flowName] && df[flowName].data
+                    ? df[flowName].data[String(instanceId)] : null;
+                const type = node && (node.class || (node.data && node.data.type));
+                if (!type || String(type).indexOf('component:') !== 0) return null;
+                const defId = String(type).substring('component:'.length);
+                return Object.keys(df).find(name =>
+                    this.flowRoleFor(name) === 'component' && this.flowIdFor(name) === defId) || null;
+            },
+
+            resolveCanvasNodeLocation(nodeId) {
+                const id = String(nodeId);
+                const direct = this.findNodeOwner(id);
+                if (direct) return { flow: direct, nodeId: id };
+                const parts = id.split('/').filter(Boolean);
+                if (parts.length < 2) return null;
+                let flow = this.findNodeOwner(parts[0]);
+                if (!flow) return null;
+                for (let i = 0; i < parts.length; i++) {
+                    const part = parts[i];
+                    const flowData = ((this.editor.drawflow.drawflow || {})[flow] || {}).data || {};
+                    if (!flowData[part]) return null;
+                    if (i === parts.length - 1) return { flow: flow, nodeId: part };
+                    flow = this.componentDefFlowForInstance(flow, part);
+                    if (!flow) return null;
+                }
+                return null;
+            },
+
             /**
              * Node-RED debug parity: clicking a node name in the debug
              * panel jumps to the node — opening its child flow tab first
@@ -5830,28 +5867,24 @@ function initEditorApp() {
              */
             locateNode(nodeId) {
                 if (!nodeId) return;
-                const df = (this.editor && this.editor.drawflow.drawflow) || {};
-                let owner = null;
-                Object.keys(df).forEach(name => {
-                    if (!owner && df[name] && df[name].data && df[name].data[nodeId]) owner = name;
-                });
-                if (!owner) {
+                const location = this.resolveCanvasNodeLocation(nodeId);
+                if (!location) {
                     this.showToast('Node not found on the canvas', 'info');
                     return;
                 }
                 const meta = (typeof this.editor.getModuleMeta === 'function')
-                    ? (this.editor.getModuleMeta(owner) || {}) : {};
+                    ? (this.editor.getModuleMeta(location.flow) || {}) : {};
                 this.openFlowItem({
-                    childFlow: owner,
-                    label: meta.label || owner,
+                    childFlow: location.flow,
+                    label: meta.label || location.flow,
                     role: meta.role || 'flow'
                 });
                 this.$nextTick(() => {
                     if (typeof this.editor.selectNode === 'function') {
-                        this.editor.selectNode(String(nodeId));
+                        this.editor.selectNode(String(location.nodeId));
                     }
-                    this.editor.centerNode(nodeId);
-                    const el = document.getElementById('node-' + nodeId);
+                    this.editor.centerNode(location.nodeId);
+                    const el = document.getElementById('node-' + location.nodeId);
                     if (el) {
                         el.classList.remove('node-locate-flash');
                         // Force reflow so the animation restarts on repeat clicks
