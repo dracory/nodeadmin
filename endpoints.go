@@ -240,8 +240,6 @@ func (e *routeEntry) literals() int {
 // method does not, it answers 405 (ServeMux parity).
 func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	path := req.URL.Path
 	var best *routeEntry
 	var bestValues map[string]string
@@ -261,7 +259,12 @@ func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 			best, bestValues, bestLits = e, values, lits
 		}
 	}
+	r.mu.RUnlock()
 
+	// The route entry is immutable after registration, so the handler can
+	// run after the router lock is released. Keeping the lock while a
+	// WebSocket or slow webhook runs would otherwise block Unregister and
+	// future route replacement for the endpoint's whole lifetime.
 	if best == nil {
 		if len(allowed) > 0 {
 			sort.Strings(allowed)
