@@ -132,10 +132,11 @@ func (a *Api) workflowStop(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow engine not available"))
 		return
 	}
-	// Clear the deployed flag first and regardless of whether the
-	// flow is running, so a flow that failed to resume at boot stops
-	// retrying.
-	stopErr := a.engine.StopWorkflow(req.ID)
+	// Clear the deployed flag before releasing the workflow lease. A
+	// replacement runner may claim the lease as soon as StopWorkflow returns;
+	// the persisted stop intent must already be visible when it revalidates
+	// the workflow. If the flag cannot be saved, keep the engine run and lease
+	// intact rather than creating a failover window.
 	workflow, err := a.store.WorkflowFindByID(r.Context(), req.ID)
 	if err != nil {
 		respond(w, guapi.Error(err.Error()))
@@ -156,6 +157,7 @@ func (a *Api) workflowStop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	stopErr := a.engine.StopWorkflow(req.ID)
 	if stopErr != nil {
 		respond(w, guapi.Error(stopErr.Error()))
 		return

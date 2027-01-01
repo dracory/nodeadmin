@@ -108,6 +108,7 @@ type fakeEngine struct {
 	lastSeq    int64
 	runnerID   string
 	partialHit bool
+	onStop     func()
 
 	locations   []nodestore.RunLocationView
 	locationErr error
@@ -137,6 +138,9 @@ func (f *fakeEngine) DeployWorkflowPartial(ctx context.Context, workflow nodesto
 }
 
 func (f *fakeEngine) StopWorkflow(workflowID string) error {
+	if f.onStop != nil {
+		f.onStop()
+	}
 	delete(f.deployed, workflowID)
 	return f.stopErr
 }
@@ -742,6 +746,29 @@ func TestWorkflowStartStopStatus(t *testing.T) {
 	wf, _ = store.WorkflowFindByID(context.Background(), "wf-1")
 	if wf.GetDeployed() {
 		t.Fatal("deployed flag not cleared on stop")
+	}
+}
+
+func TestWorkflowStopPersistsStopIntentBeforeEngineStop(t *testing.T) {
+	store := newTestStore(t)
+	engine := newFakeEngine()
+	a := New(store, engine)
+	seedWorkflow(t, store, "wf-stop-order", "wf-stop-order")
+
+	env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-stop-order", "mode": "full"})
+	apiData(t, env, "/api/workflow-start")
+
+	persistedWhenEngineStopped := false
+	engine.onStop = func() {
+		workflow, err := store.WorkflowFindByID(context.Background(), "wf-stop-order")
+		if err == nil && workflow != nil && !workflow.GetDeployed() && !workflow.GetPaused() {
+			persistedWhenEngineStopped = true
+		}
+	}
+	env, _ = postAPI(t, a, "/api/workflow-stop", map[string]interface{}{"id": "wf-stop-order"})
+	apiData(t, env, "/api/workflow-stop")
+	if !persistedWhenEngineStopped {
+		t.Fatal("deployed/paused flags were still persisted when the engine stop began")
 	}
 }
 
