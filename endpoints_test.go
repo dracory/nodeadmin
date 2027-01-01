@@ -114,6 +114,72 @@ func TestRouterReservedPrefixes(t *testing.T) {
 	}
 }
 
+func TestRouterEncodedSlashStaysInWildcardSegment(t *testing.T) {
+	r := newEndpointRouter()
+	var captured string
+	if err := r.Handle("GET /hook/{id}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		captured = req.PathValue("id")
+		w.WriteHeader(http.StatusOK)
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Handle("GET /hook/{tenant}/{id}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		http.Error(w, "three-segment route must not match", http.StatusTeapot)
+	})); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/hook/team%2F42", nil)
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || captured != "team/42" {
+		t.Fatalf("encoded slash capture failed: status=%d captured=%q body=%q", rec.Code, captured, rec.Body.String())
+	}
+}
+
+func TestRouterReservedPathsWinOverWildcardRoutes(t *testing.T) {
+	r := newEndpointRouter()
+	mount(t, r, "GET /{asset}")
+	mount(t, r, "GET /{asset}/{file}")
+	mount(t, r, "GET /{tenant}/manifest")
+
+	for _, path := range []string{
+		"/api", "/api/auth/login", "/editor", "/editor/app.js",
+		"/dashboard", "/dashboard/manifest", "/css/app.css", "/js/app.js", "/favicon.ico",
+	} {
+		if r.Matches(httptest.NewRequest(http.MethodGet, path, nil)) {
+			t.Fatalf("reserved path %s must not be claimed by a flow route", path)
+		}
+	}
+	if !r.Matches(httptest.NewRequest(http.MethodGet, "/tenant/manifest", nil)) {
+		t.Fatal("non-reserved wildcard path must still be claimed")
+	}
+	if !r.Matches(httptest.NewRequest(http.MethodGet, "/dashboard%2Fteam/manifest", nil)) {
+		t.Fatal("encoded slash inside a wildcard value must not trigger the dashboard reservation")
+	}
+}
+
+func TestRouterMatchesMethodMismatch(t *testing.T) {
+	r := newEndpointRouter()
+	mount(t, r, "POST /submit")
+	if !r.Matches(httptest.NewRequest(http.MethodGet, "/submit", nil)) {
+		t.Fatal("wrong-method request on a mounted path must be claimed for 405")
+	}
+	if r.Matches(httptest.NewRequest(http.MethodGet, "/missing", nil)) {
+		t.Fatal("unmounted path must not be claimed")
+	}
+}
+
+func TestRouterServeHTTPUnmatchedReturns404(t *testing.T) {
+	r := newEndpointRouter()
+	mount(t, r, "GET /hello")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unmatched public endpoint status = %d, want 404", rec.Code)
+	}
+}
+
 func TestRouterUnregisterDoesNotWaitForHandler(t *testing.T) {
 	r := newEndpointRouter()
 	entered := make(chan struct{})

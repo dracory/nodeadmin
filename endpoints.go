@@ -3,19 +3,28 @@ package nodeadmin
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
 )
 
+// PublicEndpointHandler is the mountable form of nodeadmin's shared
+// endpoint router. Matches reports whether ServeHTTP would claim the
+// request — including a path match with the wrong method, which claims
+// the request to answer 405 — so hosts can put unmatched paths through
+// to their ordinary authenticated admin handler.
+type PublicEndpointHandler interface {
+	http.Handler
+	Matches(r *http.Request) bool
+}
+
 // endpointRouter is nodeadmin's shared-listener adapter implementing
 // the nodes.HTTPRouter seam: nodes configured with listener "main"
-// (httpTrigger, submitIn) mount their routes here and serve on the
-// admin handler — the Node-RED model where http-in declares a path
-// and serves it on the admin port. Routes serve verbatim but are
-// dispatched inside admin.ServeHTTP, AFTER the auth middleware, so an
-// auth-protected admin protects node endpoints too (documented
-// feature; no per-route opt-out in v1).
+// (httpTrigger, submitIn) mount their routes here. The same router is
+// dispatched inside admin.ServeHTTP after auth for compatibility and is
+// exposed through PublicEndpoints for hosts that intentionally mount
+// flow endpoints before the authenticated admin surface.
 //
 // Dispatch is MANUAL, not a net/http ServeMux: the router keeps a
 // route table of parsed patterns and matches each incoming request
@@ -56,10 +65,9 @@ func newEndpointRouter() *endpointRouter {
 	return &endpointRouter{routes: make(map[string]*routeEntry)}
 }
 
-// reservedEndpointPrefixes are the path prefixes a shared endpoint may
-// not claim: admin-owned subtrees a flow could otherwise shadow or
-// spoof. The check is a plain prefix match ("/editorial" is refused
-// too — erring safe; document rather than carve exceptions).
+// reservedEndpointPrefixes are the admin-owned path prefixes a shared
+// endpoint may not claim: flows can use neighboring names such as
+// "/editorial", but never the exact admin tree or its descendants.
 var reservedEndpointPrefixes = []string{
 	"/api",         // admin REST API (/api/*)
 	"/editor",      // flow editor surface
@@ -119,6 +127,30 @@ func checkEndpointPattern(pattern string) error {
 		}
 	}
 	return nil
+}
+
+// reservedEndpointPath reports whether decoded request segments belong
+// to the admin surface. Registration rejects literal reserved routes,
+// but this runtime check is still required because a wildcard route
+// such as "/{tenant}/manifest" would otherwise claim "/dashboard/manifest".
+func reservedEndpointPath(segs []string) bool {
+	for _, prefix := range reservedEndpointPrefixes {
+		prefixSegs := strings.Split(strings.TrimPrefix(prefix, "/"), "/")
+		if len(segs) < len(prefixSegs) {
+			continue
+		}
+		match := true
+		for i, seg := range prefixSegs {
+			if segs[i] != seg {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // methodsOverlap reports whether two pattern methods can match the
@@ -196,10 +228,26 @@ func (r *endpointRouter) Unregister(pattern string) {
 	delete(r.routes, pattern)
 }
 
-// match reports whether e matches the request, returning the captured
-// wildcard values on success.
-func (e *routeEntry) match(path string) (map[string]string, bool) {
-	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
+// requestPathSegments splits the escaped request path into segments and
+// decodes each segment independently. Splitting URL.Path instead would
+// turn an encoded slash inside one segment (for example %2F) into an
+// extra routing segment before wildcard capture.
+func requestPathSegments(req *http.Request) []string {
+	rawSegs := strings.Split(strings.TrimPrefix(req.URL.EscapedPath(), "/"), "/")
+	segs := make([]string, len(rawSegs))
+	for i, raw := range rawSegs {
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			decoded = raw
+		}
+		segs[i] = decoded
+	}
+	return segs
+}
+
+// match reports whether e matches the decoded request segments,
+// returning the captured wildcard values on success.
+func (e *routeEntry) match(segs []string) (map[string]string, bool) {
 	if len(segs) != len(e.segs) {
 		return nil, false
 	}
@@ -234,20 +282,21 @@ func (e *routeEntry) literals() int {
 	return n
 }
 
-// serve reports whether a mounted route claims the request and, if so,
-// serves it — wildcard values land on r.PathValue exactly as ServeMux
-// would set them. When the path matches a mounted route but the
-// method does not, it answers 405 (ServeMux parity).
-func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
-	r.mu.RLock()
-	path := req.URL.Path
-	var best *routeEntry
-	var bestValues map[string]string
-	bestLits := -1
-	var allowed []string
+// lookup finds the best route for the request. The returned allowed
+// methods are populated when the path matches routes but none accepts
+// the request method.
+func (r *endpointRouter) lookup(req *http.Request) (best *routeEntry, bestValues map[string]string, allowed []string) {
+	segs := requestPathSegments(req)
+	if reservedEndpointPath(segs) {
+		return nil, nil, nil
+	}
 
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	bestLits := -1
 	for _, e := range r.routes {
-		values, ok := e.match(path)
+		values, ok := e.match(segs)
 		if !ok {
 			continue
 		}
@@ -259,7 +308,32 @@ func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 			best, bestValues, bestLits = e, values, lits
 		}
 	}
-	r.mu.RUnlock()
+	return best, bestValues, allowed
+}
+
+// Matches reports whether a mounted route claims the request. A wrong
+// method on a matching path counts as claimed because ServeHTTP answers
+// it with 405 rather than letting it fall through to another handler.
+func (r *endpointRouter) Matches(req *http.Request) bool {
+	best, _, allowed := r.lookup(req)
+	return best != nil || len(allowed) > 0
+}
+
+// ServeHTTP serves a matching endpoint and answers unmatched requests
+// with 404. Hosts composing this handler before a catch-all should use
+// Matches first so unmatched requests can fall through instead.
+func (r *endpointRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if !r.serve(w, req) {
+		http.NotFound(w, req)
+	}
+}
+
+// serve reports whether a mounted route claims the request and, if so,
+// serves it — wildcard values land on r.PathValue exactly as ServeMux
+// would set them. When the path matches a mounted route but the
+// method does not, it answers 405 (ServeMux parity).
+func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
+	best, bestValues, allowed := r.lookup(req)
 
 	// The route entry is immutable after registration, so the handler can
 	// run after the router lock is released. Keeping the lock while a
@@ -280,3 +354,5 @@ func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 	best.handler.ServeHTTP(w, req)
 	return true
 }
+
+var _ PublicEndpointHandler = (*endpointRouter)(nil)

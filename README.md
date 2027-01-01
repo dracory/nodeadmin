@@ -30,7 +30,37 @@ session middleware, SSO, or a Basic-auth adapter. `OnUnauthorized(w, r)`
 writes the denied response (redirect to your login, JSON 401, …);
 default is a plain 401. `GetAuthUserID(r)` supplies an identity string
 for display/audit only. The same seam protects node-served HTTP
-listeners (listener "main") via the engine's `HTTPAuthenticator`.
+listeners (listener "main") via the engine's `HTTPAuthenticator` when a
+node asks for admin authentication. Set `Options.HTTPAuthenticator` when
+node endpoints accept a credential shape the admin surface does not —
+for example HTTP Basic credentials alongside cookie sessions.
+
+## Public flow endpoints
+
+`Interface.PublicEndpoints()` returns the shared listener router as a
+mountable handler. Hosts implementing Node-RED-style public `http-in`
+behavior mount it before their authenticated admin catch-all and use
+`Matches(r)` for fallthrough composition:
+
+```go
+public := handler.PublicEndpoints()
+mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+    if public.Matches(r) {
+        public.ServeHTTP(w, r)
+        return
+    }
+    handler.ServeHTTP(w, r) // authenticated admin/API surface
+}))
+```
+
+`Matches` also claims a matching path with the wrong method so the
+router preserves its 405 semantics. Unmatched requests must be delegated
+by the host; `PublicEndpoints` itself answers 404. Registration remains
+single-owner (`engine.HTTPRouter` still points at the same router), and
+the compatibility endpoint dispatch inside the authenticated admin
+handler remains unchanged for consumers that do not use the public
+mount. Per-node authentication such as `submitIn auth "admin"` still
+runs inside the node handler.
 
 ## Structure
 
