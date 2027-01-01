@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/dracory/nodebase"
 	"github.com/dracory/nodestore"
@@ -65,6 +66,12 @@ type Api struct {
 	store  nodestore.StoreInterface
 	engine EngineInterface
 	mux    *http.ServeMux
+	// lifecycleLocks serializes start/stop transitions per workflow on this
+	// admin process. Stop persists its intent before lease release; without
+	// serialization a concurrent start can redeploy and rewrite the flag
+	// while that stop is still tearing the old run down.
+	lifecycleLocks   map[string]*sync.Mutex
+	lifecycleLocksMu sync.Mutex
 	// identityProvider returns the server-side authenticated identity for
 	// audit attribution on mutations. Nil means the host did not wire one;
 	// operations are then attributed to "unknown" — never to a
@@ -76,7 +83,7 @@ type Api struct {
 // engine may be nil — engine-bound endpoints then report
 // "workflow engine not available" instead of pretending to work.
 func New(store nodestore.StoreInterface, engine EngineInterface) *Api {
-	a := &Api{store: store, engine: engine}
+	a := &Api{store: store, engine: engine, lifecycleLocks: map[string]*sync.Mutex{}}
 	a.mux = a.buildRoutes()
 	return a
 }
@@ -109,6 +116,18 @@ func (a *Api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildRoutes registers all API routes on a ServeMux
+
+func (a *Api) lifecycleLock(workflowID string) *sync.Mutex {
+	a.lifecycleLocksMu.Lock()
+	defer a.lifecycleLocksMu.Unlock()
+	mu := a.lifecycleLocks[workflowID]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		a.lifecycleLocks[workflowID] = mu
+	}
+	return mu
+}
+
 func (a *Api) buildRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 

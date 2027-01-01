@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -769,6 +770,61 @@ func TestWorkflowStopPersistsStopIntentBeforeEngineStop(t *testing.T) {
 	apiData(t, env, "/api/workflow-stop")
 	if !persistedWhenEngineStopped {
 		t.Fatal("deployed/paused flags were still persisted when the engine stop began")
+	}
+}
+
+func TestWorkflowStartStopAreSerialized(t *testing.T) {
+	store := newTestStore(t)
+	engine := newFakeEngine()
+	a := New(store, engine)
+	seedWorkflow(t, store, "wf-lifecycle-order", "wf-lifecycle-order")
+
+	env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-lifecycle-order", "mode": "full"})
+	apiData(t, env, "/api/workflow-start")
+
+	stopStarted := make(chan struct{})
+	releaseStop := make(chan struct{})
+	var closeStarted sync.Once
+	engine.onStop = func() {
+		closeStarted.Do(func() { close(stopStarted) })
+		<-releaseStop
+	}
+
+	stopResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-stop", map[string]interface{}{"id": "wf-lifecycle-order"})
+		stopResult <- env
+	}()
+	select {
+	case <-stopStarted:
+	case <-time.After(time.Second):
+		t.Fatal("stop did not reach the engine")
+	}
+
+	startResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-lifecycle-order", "mode": "full"})
+		startResult <- env
+	}()
+	select {
+	case <-startResult:
+		t.Fatal("start overlapped the in-progress stop")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(releaseStop)
+	if env := <-stopResult; env["status"] != "success" {
+		t.Fatalf("stop failed: %v", env["message"])
+	}
+	if env := <-startResult; env["status"] != "success" {
+		t.Fatalf("start failed: %v", env["message"])
+	}
+	workflow, err := store.WorkflowFindByID(context.Background(), "wf-lifecycle-order")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !workflow.GetDeployed() {
+		t.Fatal("start serialized after stop did not persist the final deployed state")
 	}
 }
 

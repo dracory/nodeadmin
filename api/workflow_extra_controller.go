@@ -71,6 +71,9 @@ func (a *Api) workflowStart(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow engine not available"))
 		return
 	}
+	lifecycleMu := a.lifecycleLock(req.ID)
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
 	workflow, err := a.store.WorkflowFindByID(r.Context(), req.ID)
 	if err != nil {
 		respond(w, guapi.Error(err.Error()))
@@ -132,6 +135,9 @@ func (a *Api) workflowStop(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow engine not available"))
 		return
 	}
+	lifecycleMu := a.lifecycleLock(req.ID)
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
 	// Clear the deployed flag before releasing the workflow lease. A
 	// replacement runner may claim the lease as soon as StopWorkflow returns;
 	// the persisted stop intent must already be visible when it revalidates
