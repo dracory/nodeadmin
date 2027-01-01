@@ -461,7 +461,7 @@ func (a *admin) buildHandler() http.Handler {
 		// shared webhook that has not finished restoring (or failed to
 		// activate) must not look delivered to its sender.
 		base := strings.TrimSuffix(a.opts.NodeAdminURL, "/")
-		if r.URL.Path == "/" || (base != "" && r.URL.Path == base) || r.URL.Query().Get("controller") != "" {
+		if r.URL.Path == "/" || (base != "" && (r.URL.Path == base || r.URL.Path == base+"/")) || r.URL.Query().Get("controller") != "" {
 			a.Handle(w, r)
 			return
 		}
