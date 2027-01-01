@@ -3228,6 +3228,31 @@ function initEditorApp() {
                 }
             },
 
+
+            /**
+             * Remap node-reference fields after a fragment paste. The
+             * backend converter and the canvas both re-mint ids, so refs
+             * such as mysql.mydb must move from fragment ids to the new
+             * canvas ids; references outside the fragment pass through.
+             */
+            remapImportedNodeRefs(data, idMap) {
+                const keys = ['links', 'nodes', 'link', 'broker', 'tls', 'server', 'client', 'mydb'];
+                const remapString = value => String(value).split(',').map(part => {
+                    const trimmed = part.trim();
+                    return idMap[trimmed] !== undefined ? idMap[trimmed] : part;
+                }).join(',');
+                keys.forEach(key => {
+                    if (!data || data[key] === undefined || data[key] === null) return;
+                    if (Array.isArray(data[key])) {
+                        data[key] = data[key].map(item => (
+                            typeof item === 'string' && idMap[item] !== undefined ? idMap[item] : item
+                        ));
+                    } else if (typeof data[key] === 'string') {
+                        data[key] = remapString(data[key]);
+                    }
+                });
+            },
+
             /**
              * Node-RED parity: merge a pasted Node-RED flow array into
              * the OPEN flow instead of creating a new workflow. The
@@ -3286,12 +3311,25 @@ function initEditorApp() {
                             data
                         );
                         idMap[String(node.id)] = String(drawflowId);
-                        this.drawflowToBackend[drawflowId] = String(node.id);
-                        this.backendToDrawflow[String(node.id)] = String(drawflowId);
+                        // Imported canvas ids are authoritative: unlike the
+                        // initial workflow render, there is no persisted
+                        // backend node behind the fragment id, so seeding
+                        // drawflowToBackend here would leave stale references.
                         this.setNodeDisabledDom(drawflowId, this.isNodeDisabledData(data));
                     } catch (err) {
                         skipped.push(node.id);
                         console.warn('fragment import: skipped node ' + node.id + ': ' + (err && err.message));
+                    }
+                });
+                // References are remapped only after every fragment node has
+                // landed: config nodes can appear after the nodes referring
+                // to them in the pasted array.
+                Object.keys(idMap).forEach(oldId => {
+                    const canvasID = idMap[oldId];
+                    const dfNode = this.editor.getNodeFromId(canvasID);
+                    if (dfNode && dfNode.data) {
+                        this.remapImportedNodeRefs(dfNode.data, idMap);
+                        this.editor.updateNodeDataFromId(canvasID, dfNode.data);
                     }
                 });
                 (fragment.edges || []).forEach(edge => {
@@ -3368,7 +3406,10 @@ function initEditorApp() {
                 if (Array.isArray(parsed)) {
                     const zs = new Set(parsed
                         .filter(o => o && o.type !== 'tab' && o.type !== 'subflow' && o.type !== 'group')
-                        .map(o => String(o.z || '')));
+                        .map(o => String(o.z || ''))
+                        // Config nodes are commonly global and carry no z;
+                        // that absence is not a second flow.
+                        .filter(z => z !== ''));
                     const rich = parsed.some(o => o && o.type === 'subflow') || zs.size > 1;
                     if (this.selectedWorkflow && this.editor && !rich) {
                         this.mergeNodeRedFragment(parsed);
