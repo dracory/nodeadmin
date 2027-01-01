@@ -10,8 +10,8 @@ require (
 	github.com/dracory/entitystore v1.29.2
 	github.com/dracory/hb v1.88.0
 	github.com/dracory/neat v0.71.0
-	github.com/dracory/nodebase v0.37.1-0.20270101224035-aa3f58641428
-	github.com/dracory/noderunner v0.37.1-0.20270101224314-9743501c4132
+	github.com/dracory/nodebase v0.37.1-0.20270101232045-b90310c0141c
+	github.com/dracory/noderunner v0.37.1-0.20270101232137-dceb60e2ff86
 	github.com/dracory/nodestore v0.38.0
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.64.0
@@ -31,7 +31,7 @@ require (
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/coder/websocket v1.8.17 // indirect
 	github.com/dlclark/regexp2/v2 v2.20.0 // indirect
-	github.com/dop251/goja v0.0.0-20270101223229-d7dc9c6c7c9a // indirect
+	github.com/dop251/goja v0.0.0-20270101231914-ac483033daac // indirect
 	github.com/dracory/dataobject v1.8.1 // indirect
 	github.com/dracory/llm v1.10.0 // indirect
 	github.com/dromara/carbon/v2 v2.7.3 // indirect

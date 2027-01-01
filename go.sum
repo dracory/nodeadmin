@@ -48,6 +48,8 @@ github.com/dop251/goja v0.0.0-20270101154749-7afbd42b7bb6 h1:w3awpsiPuSi85n3G32Y
 github.com/dop251/goja v0.0.0-20270101154749-7afbd42b7bb6/go.mod h1:ZaV6lqklXZPjpirFUQxR/hRDHNY+nl5JQF4b2is8JZ4=
 github.com/dop251/goja v0.0.0-20270101223229-d7dc9c6c7c9a h1:N5gS03cG70+8JY/ekR8SX83JKTy6C+/fpvS6ffHvFmc=
 github.com/dop251/goja v0.0.0-20270101223229-d7dc9c6c7c9a/go.mod h1:ZaV6lqklXZPjpirFUQxR/hRDHNY+nl5JQF4b2is8JZ4=
+github.com/dop251/goja v0.0.0-20270101231914-ac483033daac h1:yXasOcSXjn5qlzP1ZR94L77uCjIUkDoeU2o1bu6b4lU=
+github.com/dop251/goja v0.0.0-20270101231914-ac483033daac/go.mod h1:ZaV6lqklXZPjpirFUQxR/hRDHNY+nl5JQF4b2is8JZ4=
 github.com/dracory/api v1.8.0 h1:zs22+Oaw2ED39SKgeOI/Q3jB4siObaaymEN1U5bHf8M=
 github.com/dracory/api v1.8.0/go.mod h1:WNntKBo7IM3wmiyWI4HST1Tu3gY9OKZ+qRZIcqB6nV0=
 github.com/dracory/cdn v1.13.0 h1:Ol33dS+K/flnWwZxXwxb3DLrg5r3SUtkX2EEqG3oY8Y=
@@ -68,12 +70,16 @@ github.com/dracory/nodebase v0.37.1-0.20270101221441-eb10f9cb60d1 h1:N3akEVBJ3u+
 github.com/dracory/nodebase v0.37.1-0.20270101221441-eb10f9cb60d1/go.mod h1:VA37VKxs/O9dkbVVhlhJDZwxoPihKQg+x9vns8a5owg=
 github.com/dracory/nodebase v0.37.1-0.20270101224035-aa3f58641428 h1:znXXf4GyoBpHXNUS7bc6dwR+eHXIUUAqSkMHmfIynBY=
 github.com/dracory/nodebase v0.37.1-0.20270101224035-aa3f58641428/go.mod h1:fSd7WcXiKfyHhYJWfDA6dLKZD68ZTy+AdbB1ydD25vQ=
+github.com/dracory/nodebase v0.37.1-0.20270101232045-b90310c0141c h1:jCcwO6iHrFX3i23be8TSo9W1+/i96daAI1FMmnlT1D4=
+github.com/dracory/nodebase v0.37.1-0.20270101232045-b90310c0141c/go.mod h1:T4vHe3FB12RuF8+54UYxeM9JwogyHoA59/mgGhg7uIw=
 github.com/dracory/noderunner v0.37.1-0.20270101215605-9c9338bf7b22 h1:czwSq7iQS8gU0htfriKDXkLLqRFVvIeBNGx4BZ04r0g=
 github.com/dracory/noderunner v0.37.1-0.20270101215605-9c9338bf7b22/go.mod h1:4rFnnu3IKcYB13tJGUphs+bANbOVJM4OXCNzWueeawE=
 github.com/dracory/noderunner v0.37.1-0.20270101221506-cbadcf29db98 h1:kgr3XqHCeiEpLUo6wRkJHSISLJAlFKz1FJil642+qR4=
 github.com/dracory/noderunner v0.37.1-0.20270101221506-cbadcf29db98/go.mod h1:4rFnnu3IKcYB13tJGUphs+bANbOVJM4OXCNzWueeawE=
 github.com/dracory/noderunner v0.37.1-0.20270101224314-9743501c4132 h1:V4KtVwdzjL+RwOY3OMfpbEdexRoFVQy0a/BSZ4EKkvM=
 github.com/dracory/noderunner v0.37.1-0.20270101224314-9743501c4132/go.mod h1:k5x+TUbRYtOeWSqtLaKLRsYGVBgRGkWKRMhxOMCRAAU=
+github.com/dracory/noderunner v0.37.1-0.20270101232137-dceb60e2ff86 h1:3s+rtI7fSIKWA+BMLyGm8n5daEnkSEXDu7Z8e/5mCWw=
+github.com/dracory/noderunner v0.37.1-0.20270101232137-dceb60e2ff86/go.mod h1:VP+L7bAooEuJMPRcGDeimNoyI0WuzXdxH4Z7x21I18c=
 github.com/dracory/nodestore v0.37.0 h1:tEhRQJHpdaK81MgL/aLYNbzrfSUADUl/MNvwsP0qnuU=
 github.com/dracory/nodestore v0.37.0/go.mod h1:2zqLxpeTHZZsrQJgdQ6NF25JyfQppFTPJhbDCUIxrQ0=
 github.com/dracory/nodestore v0.38.0 h1:xZb61StwWvUCVpD62MLpu5wRFACCf5E463LYwQYfUkI=
