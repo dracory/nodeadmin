@@ -52,14 +52,15 @@
                 </div>
 
                 <div class="mb-3">
-                    <label for="fileRoot" class="form-label fw-semibold">File root (file/fileIn nodes)</label>
+                    <label for="fileRoot" class="form-label fw-semibold">File root (filesystem nodes)</label>
                     <input type="text" class="form-control na-mono" id="fileRoot"
                            v-model="form.fileRoot"
-                           :placeholder="startup.fileRoot || '(unrestricted)'">
+                           :placeholder="startup.fileRoot || '(' + (startup.fileAccess || 'disabled') + ')'">
                     <div class="form-text">
-                        Sandboxes file/fileIn node paths to this directory. Overrides
-                        the startup file-root setting. Empty inherits the startup value
-                        ({{ startup.fileRoot || 'unrestricted' }}).
+                        Sandboxes filesystem node paths to this directory. Overrides
+                        the startup file-root setting and confines access while set.
+                        Empty inherits the startup value
+                        ({{ startup.fileRoot || startup.fileAccess || 'disabled' }}).
                     </div>
                 </div>
 
@@ -135,7 +136,10 @@
                     <dd class="col-sm-8"><code>{{ startup.allowExec }}</code></dd>
 
                     <dt class="col-sm-4">Startup file root</dt>
-                    <dd class="col-sm-8"><code>{{ startup.fileRoot || '(unrestricted)' }}</code></dd>
+                    <dd class="col-sm-8"><code>{{ startup.fileRoot || '(unset)' }}</code></dd>
+
+                    <dt class="col-sm-4">Startup filesystem access</dt>
+                    <dd class="col-sm-8"><code>{{ startup.fileAccess || 'disabled' }}</code></dd>
                 </dl>
             </div>
         </div>

@@ -22,6 +22,7 @@ import (
 	guapi "github.com/dracory/api"
 
 	"github.com/dracory/nodeadmin/shared"
+	"github.com/dracory/nodebase"
 	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
@@ -98,12 +99,13 @@ type UiInterface interface {
 // before persisted overrides apply), the engine/store handles and the
 // host-supplied server facts.
 type Section struct {
-	engine           *noderunner.WorkflowEngine // nil for foreign engines
-	store            nodestore.StoreInterface
-	startupMaxSteps  int
-	startupAllowExec bool
-	startupFileRoot  string
-	serverInfo       map[string]any
+	engine            *noderunner.WorkflowEngine // nil for foreign engines
+	store             nodestore.StoreInterface
+	startupMaxSteps   int
+	startupAllowExec  bool
+	startupFileRoot   string
+	startupFileAccess nodebase.FileAccessMode
+	serverInfo        map[string]any
 }
 
 // ui implements UiInterface — the per-request handler carrying the
@@ -124,6 +126,7 @@ func New(engine any, store nodestore.StoreInterface) *Section {
 		s.startupMaxSteps = e.MaxSteps
 		s.startupAllowExec = e.AllowExec
 		s.startupFileRoot = e.FileRoot
+		s.startupFileAccess = e.FileAccessMode()
 	}
 	return s
 }
@@ -141,6 +144,7 @@ func SeedEngineOverrides(engine any, cfg map[string]any) {
 	s.startupMaxSteps = e.MaxSteps
 	s.startupAllowExec = e.AllowExec
 	s.startupFileRoot = e.FileRoot
+	s.startupFileAccess = e.FileAccessMode()
 	s.applyEngineOverrides(engineOverridesFromConfig(cfg[engineConfigKey]))
 }
 
@@ -212,6 +216,7 @@ func (s *Section) handleLoadSettings(w http.ResponseWriter, r *http.Request) {
 			"maxSteps":        s.engine.MaxSteps,
 			"allowExec":       s.engine.AllowExec,
 			"fileRoot":        s.engine.FileRoot,
+			"fileAccess":      s.engine.FileAccessMode().String(),
 			"runnerId":        s.engine.RunnerID,
 			"runnerVersion":   s.engine.RunnerVersion,
 			"defaultMaxSteps": noderunner.DefaultMaxSteps,
@@ -225,7 +230,7 @@ func (s *Section) handleLoadSettings(w http.ResponseWriter, r *http.Request) {
 
 	respond(w, guapi.SuccessWithData("settings retrieved successfully", map[string]any{
 		"engine":    engine,
-		"startup":   map[string]any{"maxSteps": s.startupMaxSteps, "allowExec": s.startupAllowExec, "fileRoot": s.startupFileRoot},
+		"startup":   map[string]any{"maxSteps": s.startupMaxSteps, "allowExec": s.startupAllowExec, "fileRoot": s.startupFileRoot, "fileAccess": s.startupFileAccess.String()},
 		"overrides": overridesMap(overrides),
 		"server":    server,
 		// The config store is part of StoreInterface — overrides
@@ -286,8 +291,14 @@ func (s *Section) applyEngineOverrides(req saveSettingRequest) {
 	}
 	if req.FileRoot != nil {
 		s.engine.FileRoot = *req.FileRoot
+		if s.engine.FileRoot == "" {
+			s.engine.FileAccess = nodebase.FileAccessDisabled
+		} else {
+			s.engine.FileAccess = nodebase.FileAccessConfined
+		}
 	} else {
 		s.engine.FileRoot = s.startupFileRoot
+		s.engine.FileAccess = s.startupFileAccess
 	}
 }
 
