@@ -243,4 +243,15 @@ func TestEditorFullFlowImportDoesNotPasteIntoCurrentTab(t *testing.T) {
 		return window.__importRoute || '';
 	})()`, &route))
 	require.Equal(t, "full", route)
+
+	// The explicit paste option preserves Node-RED's selection import path
+	// for older saved fragments that happened to include the generated tab.
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		window.__importRoute = '';
+		vm.importMergeSingleTab = true;
+		vm.confirmImport();
+		return true;
+	})()`, new(bool)))
+	require.NoError(t, eval(page, `window.__importRoute || ''`, &route))
+	require.Equal(t, "fragment", route)
 }

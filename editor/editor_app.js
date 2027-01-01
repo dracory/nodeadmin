@@ -179,6 +179,7 @@ function initEditorApp() {
                 unscopedOwnerId: null,
                 importJson: '',
                 importError: '',
+                importMergeSingleTab: false,
                 // Child flow import modal (childflow_export_import): pasted
                 // child flow envelope merged into this workflow.
                 flowImportJson: '',
@@ -3391,6 +3392,7 @@ function initEditorApp() {
             openImportModal() {
                 this.importJson = '';
                 this.importError = '';
+                this.importMergeSingleTab = false;
                 bootstrap.Modal.getOrCreateInstance(this.$refs.importModal).show();
             },
 
@@ -3424,8 +3426,14 @@ function initEditorApp() {
                     // than a selection fragment: its env/disabled settings
                     // belong with that flow and must not be dropped by a paste.
                     const hasTab = parsed.some(o => o && o.type === 'tab');
-                    const rich = hasTab || parsed.some(o => o && o.type === 'subflow') || zs.size > 1;
-                    if (this.selectedWorkflow && this.editor && !rich) {
+                    const hasSubflow = parsed.some(o => o && o.type === 'subflow');
+                    const rich = hasTab || hasSubflow || zs.size > 1;
+                    // Saved selection exports created by older versions carry
+                    // the generated tab object too. With the explicit paste
+                    // option, a single-tab payload still merges into the open
+                    // flow; otherwise it keeps full-workflow semantics.
+                    const pasteSingleTab = this.importMergeSingleTab && zs.size <= 1 && !hasSubflow;
+                    if (this.selectedWorkflow && this.editor && (!rich || pasteSingleTab)) {
                         this.mergeNodeRedFragment(parsed);
                         return;
                     }
