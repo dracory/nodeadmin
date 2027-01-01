@@ -455,6 +455,17 @@ func (a *admin) buildHandler() http.Handler {
 		mux.Handle("GET /dashboard/manifest", hub)
 		mux.HandleFunc("GET /dashboard/", dashpage.Page)
 	}
-	mux.HandleFunc("/", a.Handle)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// The admin surface is query-dispatched at its mount point. Do not
+		// answer every otherwise-unmatched path with that success page: a
+		// shared webhook that has not finished restoring (or failed to
+		// activate) must not look delivered to its sender.
+		base := strings.TrimSuffix(a.opts.NodeAdminURL, "/")
+		if r.URL.Path == "/" || (base != "" && (r.URL.Path == base || r.URL.Path == base+"/")) || r.URL.Query().Get("controller") != "" {
+			a.Handle(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
 	return mux
 }

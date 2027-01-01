@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // mount mounts a recording handler and fails the test on conflict.
@@ -111,4 +112,37 @@ func TestRouterReservedPrefixes(t *testing.T) {
 			t.Fatalf("reserved route %q must be refused", p)
 		}
 	}
+}
+
+func TestRouterUnregisterDoesNotWaitForHandler(t *testing.T) {
+	r := newEndpointRouter()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	if err := r.Handle("GET /slow", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(entered)
+		<-release
+	})); err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		_ = request(r, http.MethodGet, "/slow")
+		close(served)
+	}()
+	<-entered
+
+	unregistered := make(chan struct{})
+	go func() {
+		r.Unregister("GET /slow")
+		close(unregistered)
+	}()
+	select {
+	case <-unregistered:
+	case <-time.After(200 * time.Millisecond):
+		close(release)
+		<-served
+		t.Fatal("unregister waited for the endpoint handler to finish")
+	}
+	close(release)
+	<-served
 }

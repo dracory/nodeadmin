@@ -67,6 +67,38 @@ func TestHomeRenders(t *testing.T) {
 	}
 }
 
+func TestTrailingSlashAdminMountRendersHome(t *testing.T) {
+	admin := initTestAdmin(t)
+	rec := httptest.NewRecorder()
+	admin.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodes/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatal("status:", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Dashboard") {
+		t.Fatal("trailing-slash mount missing dashboard")
+	}
+
+	rec = httptest.NewRecorder()
+	admin.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodes/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatal("descendant status:", rec.Code)
+	}
+}
+
+func TestUnknownPathDoesNotRenderAdminSuccess(t *testing.T) {
+	admin := initTestAdmin(t)
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/hook", strings.NewReader(`{}`)),
+		httptest.NewRequest(http.MethodGet, "/missing", nil),
+	} {
+		rec := httptest.NewRecorder()
+		admin.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s status = %d, want 404 instead of an admin success page", req.Method, req.URL.Path, rec.Code)
+		}
+	}
+}
+
 func TestWorkflowApiRoundTrip(t *testing.T) {
 	admin := initTestAdmin(t)
 
