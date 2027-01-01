@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/dracory/nodeadmin/shared"
+	"github.com/dracory/nodebase"
 	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
@@ -100,6 +101,41 @@ func TestLoadSaveSettings(t *testing.T) {
 	}
 	if engine.MaxSteps != 0 || engine.AllowExec {
 		t.Fatalf("startup not restored: %v %v", engine.MaxSteps, engine.AllowExec)
+	}
+}
+
+func TestFileRootOverrideControlsFilesystemAccess(t *testing.T) {
+	engine := noderunner.NewWorkflowEngine()
+	h, _ := testSection(t, engine)
+
+	rec := post(t, h, "/?controller=settings&action=save-setting", map[string]any{"fileRoot": t.TempDir()})
+	if !strings.Contains(rec.Body.String(), `"status":"success"`) {
+		t.Fatalf("save: %s", rec.Body.String())
+	}
+	if engine.FileRoot == "" || engine.FileAccessMode() != nodebase.FileAccessConfined {
+		t.Fatalf("file root override should confine access: root %q mode %s", engine.FileRoot, engine.FileAccessMode())
+	}
+}
+
+func TestFileRootOverrideConfinesUnrestrictedStartup(t *testing.T) {
+	engine := noderunner.NewWorkflowEngine()
+	engine.FileAccess = nodebase.FileAccessUnrestricted
+	h, _ := testSection(t, engine)
+
+	rec := post(t, h, "/?controller=settings&action=save-setting", map[string]any{"fileRoot": t.TempDir()})
+	if !strings.Contains(rec.Body.String(), `"status":"success"`) {
+		t.Fatalf("save: %s", rec.Body.String())
+	}
+	if engine.FileAccessMode() != nodebase.FileAccessConfined {
+		t.Fatalf("file root override should narrow unrestricted startup, got %s", engine.FileAccessMode())
+	}
+
+	rec = post(t, h, "/?controller=settings&action=save-setting", map[string]any{})
+	if !strings.Contains(rec.Body.String(), `"status":"success"`) {
+		t.Fatalf("clear: %s", rec.Body.String())
+	}
+	if engine.FileAccessMode() != nodebase.FileAccessUnrestricted {
+		t.Fatalf("clearing overrides should restore unrestricted startup, got %s", engine.FileAccessMode())
 	}
 }
 

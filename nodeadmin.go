@@ -234,6 +234,12 @@ func New(opts Options) (Interface, error) {
 		}
 	}
 
+	// Capture startup engine values before persisted overrides are
+	// seeded. Settings must restore the host-provided startup posture
+	// when an override is cleared, not the override from the previous
+	// process lifetime.
+	settingsSection := settings.New(opts.Engine, opts.Store)
+
 	// Persisted engine overrides ("engine" section of the global
 	// config blob) win over the env-var/flag values at boot — same
 	// seed flowadmin's settingsmanager runs.
@@ -326,7 +332,7 @@ func New(opts Options) (Interface, error) {
 	// Settings section (P4): snapshots the engine's startup values
 	// once — build it before routes so ?controller=settings closes
 	// over the single section instance.
-	a.settings = settings.New(opts.Engine, opts.Store)
+	a.settings = settingsSection
 	a.settings.SetServerInfo(map[string]any{
 		"authEnabled": opts.IsAccessAllowed != nil,
 	})
