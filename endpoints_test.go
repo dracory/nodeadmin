@@ -154,6 +154,9 @@ func TestRouterReservedPathsWinOverWildcardRoutes(t *testing.T) {
 	if !r.Matches(httptest.NewRequest(http.MethodGet, "/tenant/manifest", nil)) {
 		t.Fatal("non-reserved wildcard path must still be claimed")
 	}
+	if !r.Matches(httptest.NewRequest(http.MethodGet, "/dashboard%2Fteam/manifest", nil)) {
+		t.Fatal("encoded slash inside a wildcard value must not trigger the dashboard reservation")
+	}
 }
 
 func TestRouterMatchesMethodMismatch(t *testing.T) {
