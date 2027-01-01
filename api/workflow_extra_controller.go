@@ -186,6 +186,8 @@ func (a *Api) workflowPause(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow engine not available"))
 		return
 	}
+	unlockLifecycle := a.acquireLifecycleLock(req.ID)
+	defer unlockLifecycle()
 	workflow, err := a.store.WorkflowFindByID(r.Context(), req.ID)
 	if err != nil {
 		respond(w, guapi.Error(err.Error()))
@@ -224,6 +226,8 @@ func (a *Api) workflowResume(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error("workflow engine not available"))
 		return
 	}
+	unlockLifecycle := a.acquireLifecycleLock(req.ID)
+	defer unlockLifecycle()
 	workflow, err := a.store.WorkflowFindByID(r.Context(), req.ID)
 	if err != nil {
 		respond(w, guapi.Error(err.Error()))
