@@ -12,7 +12,7 @@ require (
 	github.com/dracory/neat v0.71.0
 	github.com/dracory/nodebase v0.32.1
 	github.com/dracory/noderunner v0.32.0
-	github.com/dracory/nodestore v0.36.0
+	github.com/dracory/nodestore v0.36.1-0.20270101144333-4445772ae267
 	github.com/stretchr/testify v1.12.1
 	modernc.org/sqlite v1.64.0
 )
