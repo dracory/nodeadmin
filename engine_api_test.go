@@ -483,6 +483,28 @@ func TestGetAuthUserIDOnlyLeavesEngineOpen(t *testing.T) {
 	}
 }
 
+func TestExplicitHTTPAuthenticatorWins(t *testing.T) {
+	engine := noderunner.NewWorkflowEngine()
+	custom := func(r *http.Request) (string, bool) { return "custom", true }
+	_, err := New(Options{
+		Store:             newTestStore(t),
+		Engine:            engine,
+		IsAccessAllowed:   func(r *http.Request) bool { return false },
+		HTTPAuthenticator: custom,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authenticator := engine.HTTPAuthenticatorFunc()
+	if authenticator == nil {
+		t.Fatal("explicit HTTPAuthenticator was not installed")
+	}
+	user, ok := authenticator(httptest.NewRequest(http.MethodGet, "/submit", nil))
+	if !ok || user != "custom" {
+		t.Fatalf("authenticator = (%q, %v), want custom true", user, ok)
+	}
+}
+
 // TestWorkflowPauseResumeEndpoints proves the API composes the engine
 // transition with the persisted nodestore flag: pause survives as entity
 // state, status exposes the third runtime state, and resume clears it.

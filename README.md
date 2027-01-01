@@ -31,7 +31,9 @@ writes the denied response (redirect to your login, JSON 401, …);
 default is a plain 401. `GetAuthUserID(r)` supplies an identity string
 for display/audit only. The same seam protects node-served HTTP
 listeners (listener "main") via the engine's `HTTPAuthenticator` when a
-node asks for admin authentication.
+node asks for admin authentication. Set `Options.HTTPAuthenticator` when
+node endpoints accept a credential shape the admin surface does not —
+for example HTTP Basic credentials alongside cookie sessions.
 
 ## Public flow endpoints
 

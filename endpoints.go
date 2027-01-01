@@ -3,6 +3,7 @@ package nodeadmin
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -64,10 +65,9 @@ func newEndpointRouter() *endpointRouter {
 	return &endpointRouter{routes: make(map[string]*routeEntry)}
 }
 
-// reservedEndpointPrefixes are the path prefixes a shared endpoint may
-// not claim: admin-owned subtrees a flow could otherwise shadow or
-// spoof. The check is a plain prefix match ("/editorial" is refused
-// too — erring safe; document rather than carve exceptions).
+// reservedEndpointPrefixes are the admin-owned path prefixes a shared
+// endpoint may not claim: flows can use neighboring names such as
+// "/editorial", but never the exact admin tree or its descendants.
 var reservedEndpointPrefixes = []string{
 	"/api",         // admin REST API (/api/*)
 	"/editor",      // flow editor surface
@@ -127,6 +127,19 @@ func checkEndpointPattern(pattern string) error {
 		}
 	}
 	return nil
+}
+
+// reservedEndpointPath reports whether an actual request path belongs
+// to the admin surface. Registration rejects literal reserved routes,
+// but this runtime check is still required because a wildcard route
+// such as "/{tenant}/manifest" would otherwise claim "/dashboard/manifest".
+func reservedEndpointPath(path string) bool {
+	for _, p := range reservedEndpointPrefixes {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // methodsOverlap reports whether two pattern methods can match the
@@ -204,10 +217,26 @@ func (r *endpointRouter) Unregister(pattern string) {
 	delete(r.routes, pattern)
 }
 
-// match reports whether e matches the request, returning the captured
-// wildcard values on success.
-func (e *routeEntry) match(path string) (map[string]string, bool) {
-	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
+// requestPathSegments splits the escaped request path into segments and
+// decodes each segment independently. Splitting URL.Path instead would
+// turn an encoded slash inside one segment (for example %2F) into an
+// extra routing segment before wildcard capture.
+func requestPathSegments(req *http.Request) []string {
+	rawSegs := strings.Split(strings.TrimPrefix(req.URL.EscapedPath(), "/"), "/")
+	segs := make([]string, len(rawSegs))
+	for i, raw := range rawSegs {
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			decoded = raw
+		}
+		segs[i] = decoded
+	}
+	return segs
+}
+
+// match reports whether e matches the decoded request segments,
+// returning the captured wildcard values on success.
+func (e *routeEntry) match(segs []string) (map[string]string, bool) {
 	if len(segs) != len(e.segs) {
 		return nil, false
 	}
@@ -246,13 +275,17 @@ func (e *routeEntry) literals() int {
 // methods are populated when the path matches routes but none accepts
 // the request method.
 func (r *endpointRouter) lookup(req *http.Request) (best *routeEntry, bestValues map[string]string, allowed []string) {
+	if reservedEndpointPath(req.URL.Path) {
+		return nil, nil, nil
+	}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	path := req.URL.Path
+	segs := requestPathSegments(req)
 	bestLits := -1
 	for _, e := range r.routes {
-		values, ok := e.match(path)
+		values, ok := e.match(segs)
 		if !ok {
 			continue
 		}

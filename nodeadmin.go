@@ -60,6 +60,14 @@ type Options struct {
 	// decision. Optional.
 	GetAuthUserID func(r *http.Request) string
 
+	// HTTPAuthenticator authenticates node-served listener requests for
+	// nodes that explicitly require admin authentication (for example
+	// submitIn auth "admin"). Nil derives the authenticator from
+	// IsAccessAllowed/GetAuthUserID, preserving the historical behavior.
+	// Use this when node endpoints accept a credential shape the admin
+	// surface itself does not, such as HTTP Basic alongside sessions.
+	HTTPAuthenticator func(r *http.Request) (string, bool)
+
 	// AdminHomeURL is the admin home link exposed to sections through
 	// the request context (default: "/").
 	AdminHomeURL string
@@ -276,9 +284,13 @@ func New(opts Options) (Interface, error) {
 	a.endpoints = newEndpointRouter()
 	if engine, ok := opts.Engine.(*noderunner.WorkflowEngine); ok {
 		engine.HTTPRouter = a.endpoints
-		// Node-served listeners authenticate through the same host
-		// seam as the admin surface — nodeadmin owns no credentials.
-		if opts.IsAccessAllowed != nil {
+		// Node-served listeners authenticate through the host seam —
+		// nodeadmin owns no credentials. An explicit authenticator wins
+		// because node endpoints can accept credential shapes the admin
+		// surface itself does not (for example Basic plus session cookies).
+		if opts.HTTPAuthenticator != nil {
+			engine.HTTPAuthenticator = opts.HTTPAuthenticator
+		} else if opts.IsAccessAllowed != nil {
 			engine.HTTPAuthenticator = func(r *http.Request) (string, bool) {
 				if !opts.IsAccessAllowed(r) {
 					return "", false
