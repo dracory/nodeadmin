@@ -834,6 +834,61 @@ func TestWorkflowStartStopAreSerialized(t *testing.T) {
 	}
 }
 
+func TestWorkflowPauseStopAreSerialized(t *testing.T) {
+	store := newTestStore(t)
+	engine := newFakeEngine()
+	a := New(store, engine)
+	seedWorkflow(t, store, "wf-pause-stop-order", "wf-pause-stop-order")
+
+	env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-pause-stop-order", "mode": "full"})
+	apiData(t, env, "/api/workflow-start")
+
+	stopStarted := make(chan struct{})
+	releaseStop := make(chan struct{})
+	var closeStarted sync.Once
+	engine.onStop = func() {
+		closeStarted.Do(func() { close(stopStarted) })
+		<-releaseStop
+	}
+
+	stopResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-stop", map[string]interface{}{"id": "wf-pause-stop-order"})
+		stopResult <- env
+	}()
+	select {
+	case <-stopStarted:
+	case <-time.After(time.Second):
+		t.Fatal("stop did not reach the engine")
+	}
+
+	pauseResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-pause", map[string]interface{}{"id": "wf-pause-stop-order"})
+		pauseResult <- env
+	}()
+	select {
+	case <-pauseResult:
+		t.Fatal("pause overlapped the in-progress stop")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(releaseStop)
+	if env := <-stopResult; env["status"] != "success" {
+		t.Fatalf("stop failed: %v", env["message"])
+	}
+	if env := <-pauseResult; env["status"] == "success" {
+		t.Fatal("pause succeeded after the serialized stop removed the run")
+	}
+	workflow, err := store.WorkflowFindByID(context.Background(), "wf-pause-stop-order")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workflow.GetDeployed() || workflow.GetPaused() {
+		t.Fatalf("stop flags were overwritten by pause: deployed=%v paused=%v", workflow.GetDeployed(), workflow.GetPaused())
+	}
+}
+
 // TestEngineUnavailable proves engine-bound endpoints report a clean
 // error (not a stub success) when the admin has no engine, and
 // workflow-status falls back to the persisted flag.
