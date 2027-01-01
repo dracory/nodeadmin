@@ -3432,7 +3432,8 @@ function initEditorApp() {
                     // the generated tab object too. With the explicit paste
                     // option, a single-tab payload still merges into the open
                     // flow; otherwise it keeps full-workflow semantics.
-                    const pasteSingleTab = this.importMergeSingleTab && zs.size <= 1 && !hasSubflow;
+                    const tabCount = parsed.filter(o => o && o.type === 'tab').length;
+                    const pasteSingleTab = this.importMergeSingleTab && tabCount <= 1 && zs.size <= 1 && !hasSubflow;
                     if (this.selectedWorkflow && this.editor && (!rich || pasteSingleTab)) {
                         this.mergeNodeRedFragment(parsed);
                         return;

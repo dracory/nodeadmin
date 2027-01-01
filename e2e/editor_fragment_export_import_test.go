@@ -254,4 +254,18 @@ func TestEditorFullFlowImportDoesNotPasteIntoCurrentTab(t *testing.T) {
 	})()`, new(bool)))
 	require.NoError(t, eval(page, `window.__importRoute || ''`, &route))
 	require.Equal(t, "fragment", route)
+
+	// Additional declared tabs still carry flow structure even when only one
+	// currently contains nodes; paste mode must not flatten them away.
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		window.__importRoute = '';
+		vm.importJson = JSON.stringify([
+			{"id":"tab1","type":"tab","label":"Main"},
+			{"id":"tab2","type":"tab","label":"Empty","disabled":true},
+			{"id":"query1","type":"mysql","z":"tab1","mydb":"","x":140,"y":80,"wires":[[]]}
+		]);
+		vm.confirmImport();
+		return window.__importRoute || '';
+	})()`, &route))
+	require.Equal(t, "full", route)
 }
