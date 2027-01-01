@@ -48,11 +48,11 @@ func TestEditorSwitchSchemaForm(t *testing.T) {
 		"schema form fields")
 
 	var state struct {
-		Fields         []string `json:"fields"`
-		HTML           string   `json:"html"`
-		PropertyType   string   `json:"propertyType"`
-		CanvasOutputs  int      `json:"canvasOutputs"`
-		OutputLabels   []string `json:"outputLabels"`
+		Fields        []string `json:"fields"`
+		HTML          string   `json:"html"`
+		PropertyType  string   `json:"propertyType"`
+		CanvasOutputs int      `json:"canvasOutputs"`
+		OutputLabels  []string `json:"outputLabels"`
 	}
 	require.NoError(t, eval(page, `(function(){
 		const vm = `+vm+`;

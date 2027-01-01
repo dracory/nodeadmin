@@ -129,13 +129,24 @@ func checkEndpointPattern(pattern string) error {
 	return nil
 }
 
-// reservedEndpointPath reports whether an actual request path belongs
+// reservedEndpointPath reports whether decoded request segments belong
 // to the admin surface. Registration rejects literal reserved routes,
 // but this runtime check is still required because a wildcard route
 // such as "/{tenant}/manifest" would otherwise claim "/dashboard/manifest".
-func reservedEndpointPath(path string) bool {
-	for _, p := range reservedEndpointPrefixes {
-		if path == p || strings.HasPrefix(path, p+"/") {
+func reservedEndpointPath(segs []string) bool {
+	for _, prefix := range reservedEndpointPrefixes {
+		prefixSegs := strings.Split(strings.TrimPrefix(prefix, "/"), "/")
+		if len(segs) < len(prefixSegs) {
+			continue
+		}
+		match := true
+		for i, seg := range prefixSegs {
+			if segs[i] != seg {
+				match = false
+				break
+			}
+		}
+		if match {
 			return true
 		}
 	}
@@ -275,14 +286,14 @@ func (e *routeEntry) literals() int {
 // methods are populated when the path matches routes but none accepts
 // the request method.
 func (r *endpointRouter) lookup(req *http.Request) (best *routeEntry, bestValues map[string]string, allowed []string) {
-	if reservedEndpointPath(req.URL.Path) {
+	segs := requestPathSegments(req)
+	if reservedEndpointPath(segs) {
 		return nil, nil, nil
 	}
 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	segs := requestPathSegments(req)
 	bestLits := -1
 	for _, e := range r.routes {
 		values, ok := e.match(segs)
