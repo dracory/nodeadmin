@@ -1447,6 +1447,13 @@
                     <div class="invalid-feedback">{{ importError }}</div>
                     <small class="form-text text-muted">Accepts a canvas export or a Node-RED
                         flow JSON array (imported as a new workflow, components included).</small>
+                    <div class="form-check mt-2" v-if="selectedWorkflow">
+                        <input class="form-check-input" type="checkbox" id="importMergeSingleTab"
+                               v-model="importMergeSingleTab">
+                        <label class="form-check-label" for="importMergeSingleTab">
+                            Paste single-tab Node-RED flow arrays into the current flow
+                        </label>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>

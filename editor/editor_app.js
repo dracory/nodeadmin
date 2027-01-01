@@ -179,6 +179,7 @@ function initEditorApp() {
                 unscopedOwnerId: null,
                 importJson: '',
                 importError: '',
+                importMergeSingleTab: false,
                 // Child flow import modal (childflow_export_import): pasted
                 // child flow envelope merged into this workflow.
                 flowImportJson: '',
@@ -3228,6 +3229,31 @@ function initEditorApp() {
                 }
             },
 
+
+            /**
+             * Remap node-reference fields after a fragment paste. The
+             * backend converter and the canvas both re-mint ids, so refs
+             * such as mysql.mydb must move from fragment ids to the new
+             * canvas ids; references outside the fragment pass through.
+             */
+            remapImportedNodeRefs(data, idMap) {
+                const keys = ['links', 'nodes', 'link', 'broker', 'tls', 'server', 'client', 'mydb'];
+                const remapString = value => String(value).split(',').map(part => {
+                    const trimmed = part.trim();
+                    return idMap[trimmed] !== undefined ? idMap[trimmed] : part;
+                }).join(',');
+                keys.forEach(key => {
+                    if (!data || data[key] === undefined || data[key] === null) return;
+                    if (Array.isArray(data[key])) {
+                        data[key] = data[key].map(item => (
+                            typeof item === 'string' && idMap[item] !== undefined ? idMap[item] : item
+                        ));
+                    } else if (typeof data[key] === 'string') {
+                        data[key] = remapString(data[key]);
+                    }
+                });
+            },
+
             /**
              * Node-RED parity: merge a pasted Node-RED flow array into
              * the OPEN flow instead of creating a new workflow. The
@@ -3250,7 +3276,6 @@ function initEditorApp() {
                     this.importError = 'Nothing importable in the pasted JSON';
                     return;
                 }
-                this.pushHistory();
                 const module = this.editor.module;
                 const dfFlow = this.editor.drawflow.drawflow[module] || {};
                 const existing = dfFlow.data || {};
@@ -3263,71 +3288,95 @@ function initEditorApp() {
                 const meta = (typeof this.editor.getModuleMeta === 'function')
                     ? (this.editor.getModuleMeta(module) || {}) : {};
 
+                // Record the paste as one undoable mutation. Individual
+                // node/connection/group events fire before cross-references
+                // have been remapped, so their intermediate snapshots are
+                // not valid undo states.
                 const idMap = {}; // backend fragment id -> new drawflow id
                 const skipped = [];
-                nodes.forEach(node => {
-                    if (node.type === 'component') {
-                        // Component definitions are templates, not canvas
-                        // nodes — merging them is out of scope for a
-                        // fragment paste.
-                        skipped.push(node.id);
-                        return;
-                    }
-                    const data = Object.assign({}, node.data || {});
-                    data.childFlow = meta.id || module;
-                    if (meta.label) data.childFlowName = meta.label;
-                    const type = this.findType(node.type);
-                    try {
-                        const drawflowId = this.addNode(
-                            node.type,
-                            (node.data && node.data.name) || (type ? type.name : node.type),
-                            (node.position ? node.position.x : 100) + dx,
-                            (node.position ? node.position.y : 100) + dy,
-                            data
-                        );
-                        idMap[String(node.id)] = String(drawflowId);
-                        this.drawflowToBackend[drawflowId] = String(node.id);
-                        this.backendToDrawflow[String(node.id)] = String(drawflowId);
-                        this.setNodeDisabledDom(drawflowId, this.isNodeDisabledData(data));
-                    } catch (err) {
-                        skipped.push(node.id);
-                        console.warn('fragment import: skipped node ' + node.id + ': ' + (err && err.message));
-                    }
-                });
-                (fragment.edges || []).forEach(edge => {
-                    if (idMap[String(edge.source)] === undefined || idMap[String(edge.target)] === undefined) return;
-                    try {
-                        this.editor.addConnection(
-                            idMap[String(edge.source)],
-                            idMap[String(edge.target)],
-                            edge.sourceKey || 'output_1',
-                            edge.targetKey || 'input_1'
-                        );
-                    } catch (err) {
-                        console.warn('fragment import: skipped edge ' + edge.source + ' -> ' + edge.target +
-                            ': ' + (err && err.message));
-                    }
-                });
-                // Groups: fresh ids, member ids remapped; groups whose
-                // members all failed to import are dropped.
-                const viewGroups = (fragment.view && Array.isArray(fragment.view.groups))
-                    ? fragment.view.groups : [];
-                viewGroups.forEach(g => {
-                    const members = (g.nodeIds || []).map(String)
-                        .filter(id => idMap[id] !== undefined)
-                        .map(id => idMap[id]);
-                    if (!members.length) return;
-                    const gid = this.editor.addGroup(g.name || 'group', members);
-                    const patch = {};
-                    if (g.x !== undefined && g.x !== null) { patch.x = g.x + dx; patch.y = (g.y || 0) + dy; }
-                    if (g.w) { patch.w = g.w; patch.h = g.h; }
-                    if (g.style) patch.style = g.style;
-                    if (Object.keys(patch).length) this.editor.updateGroup(gid, patch);
-                    if (g.disabled === true) {
-                        const store = this.editor.drawflow.drawflow[module];
-                        if (store.groups && store.groups[gid]) store.groups[gid].disabled = true;
-                    }
-                });
+                const previousSuppressHistory = this.suppressHistory;
+                this.suppressHistory = true;
+                try {
+                    nodes.forEach(node => {
+                        if (node.type === 'component') {
+                            // Component definitions are templates, not canvas
+                            // nodes — merging them is out of scope for a
+                            // fragment paste.
+                            skipped.push(node.id);
+                            return;
+                        }
+                        const data = Object.assign({}, node.data || {});
+                        data.childFlow = meta.id || module;
+                        if (meta.label) data.childFlowName = meta.label;
+                        const type = this.findType(node.type);
+                        try {
+                            const drawflowId = this.addNode(
+                                node.type,
+                                (node.data && node.data.name) || (type ? type.name : node.type),
+                                (node.position ? node.position.x : 100) + dx,
+                                (node.position ? node.position.y : 100) + dy,
+                                data
+                            );
+                            idMap[String(node.id)] = String(drawflowId);
+                            // Imported canvas ids are authoritative: unlike the
+                            // initial workflow render, there is no persisted
+                            // backend node behind the fragment id, so seeding
+                            // drawflowToBackend here would leave stale references.
+                            this.setNodeDisabledDom(drawflowId, this.isNodeDisabledData(data));
+                        } catch (err) {
+                            skipped.push(node.id);
+                            console.warn('fragment import: skipped node ' + node.id + ': ' + (err && err.message));
+                        }
+                    });
+                    // References are remapped only after every fragment node has
+                    // landed: config nodes can appear after the nodes referring
+                    // to them in the pasted array.
+                    Object.keys(idMap).forEach(oldId => {
+                        const canvasID = idMap[oldId];
+                        const dfNode = this.editor.getNodeFromId(canvasID);
+                        if (dfNode && dfNode.data) {
+                            this.remapImportedNodeRefs(dfNode.data, idMap);
+                            this.editor.updateNodeDataFromId(canvasID, dfNode.data);
+                        }
+                    });
+                    (fragment.edges || []).forEach(edge => {
+                        if (idMap[String(edge.source)] === undefined || idMap[String(edge.target)] === undefined) return;
+                        try {
+                            this.editor.addConnection(
+                                idMap[String(edge.source)],
+                                idMap[String(edge.target)],
+                                edge.sourceKey || 'output_1',
+                                edge.targetKey || 'input_1'
+                            );
+                        } catch (err) {
+                            console.warn('fragment import: skipped edge ' + edge.source + ' -> ' + edge.target +
+                                ': ' + (err && err.message));
+                        }
+                    });
+                    // Groups: fresh ids, member ids remapped; groups whose
+                    // members all failed to import are dropped.
+                    const viewGroups = (fragment.view && Array.isArray(fragment.view.groups))
+                        ? fragment.view.groups : [];
+                    viewGroups.forEach(g => {
+                        const members = (g.nodeIds || []).map(String)
+                            .filter(id => idMap[id] !== undefined)
+                            .map(id => idMap[id]);
+                        if (!members.length) return;
+                        const gid = this.editor.addGroup(g.name || 'group', members);
+                        const patch = {};
+                        if (g.x !== undefined && g.x !== null) { patch.x = g.x + dx; patch.y = (g.y || 0) + dy; }
+                        if (g.w) { patch.w = g.w; patch.h = g.h; }
+                        if (g.style) patch.style = g.style;
+                        if (Object.keys(patch).length) this.editor.updateGroup(gid, patch);
+                        if (g.disabled === true) {
+                            const store = this.editor.drawflow.drawflow[module];
+                            if (store.groups && store.groups[gid]) store.groups[gid].disabled = true;
+                        }
+                    });
+                } finally {
+                    this.suppressHistory = previousSuppressHistory;
+                }
+                this.pushHistory();
                 if (skipped.length) {
                     this.showToast('Imported with ' + skipped.length + ' skipped item(s) — see console', 'warning');
                 }
@@ -3343,6 +3392,7 @@ function initEditorApp() {
             openImportModal() {
                 this.importJson = '';
                 this.importError = '';
+                this.importMergeSingleTab = false;
                 bootstrap.Modal.getOrCreateInstance(this.$refs.importModal).show();
             },
 
@@ -3368,9 +3418,23 @@ function initEditorApp() {
                 if (Array.isArray(parsed)) {
                     const zs = new Set(parsed
                         .filter(o => o && o.type !== 'tab' && o.type !== 'subflow' && o.type !== 'group')
-                        .map(o => String(o.z || '')));
-                    const rich = parsed.some(o => o && o.type === 'subflow') || zs.size > 1;
-                    if (this.selectedWorkflow && this.editor && !rich) {
+                        .map(o => String(o.z || ''))
+                        // Config nodes are commonly global and carry no z;
+                        // that absence is not a second flow.
+                        .filter(z => z !== ''));
+                    // A tab object means this is a full flow export rather
+                    // than a selection fragment: its env/disabled settings
+                    // belong with that flow and must not be dropped by a paste.
+                    const hasTab = parsed.some(o => o && o.type === 'tab');
+                    const hasSubflow = parsed.some(o => o && o.type === 'subflow');
+                    const rich = hasTab || hasSubflow || zs.size > 1;
+                    // Saved selection exports created by older versions carry
+                    // the generated tab object too. With the explicit paste
+                    // option, a single-tab payload still merges into the open
+                    // flow; otherwise it keeps full-workflow semantics.
+                    const tabCount = parsed.filter(o => o && o.type === 'tab').length;
+                    const pasteSingleTab = this.importMergeSingleTab && tabCount <= 1 && zs.size <= 1 && !hasSubflow;
+                    if (this.selectedWorkflow && this.editor && (!rich || pasteSingleTab)) {
                         this.mergeNodeRedFragment(parsed);
                         return;
                     }
@@ -3395,6 +3459,10 @@ function initEditorApp() {
                     return;
                 }
                 this.syncTabsFromEditor();
+                // editor.import fires no node-by-node history mutation that
+                // would refresh the baseline. Make the imported canvas the
+                // baseline so a later paste undo removes only that paste.
+                this.historySnapshot = this.snapshotNow();
                 this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
                 this.hideModal(this.$refs.importModal);
@@ -3411,6 +3479,10 @@ function initEditorApp() {
                     await this.loadWorkflows();
                     this.hideModal(this.$refs.importModal);
                     if (data.workflow) {
+                        if (this.dirty && !confirm('Open the imported workflow and discard unsaved changes in the current workflow? Choose Cancel to keep editing; the imported workflow remains available in the workflow list.')) {
+                            this.showToast('Node-RED flow imported — kept current workflow open', 'info');
+                            return;
+                        }
                         this.selectWorkflow(data.workflow);
                         this.showToast('Node-RED flow imported', 'success');
                     }
