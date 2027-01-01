@@ -113,6 +113,13 @@ type Interface interface {
 	// Routes registered through it serve on this handler, behind the
 	// same access check.
 	HTTPRouter() nodebase.HTTPRouter
+	// PublicEndpoints returns the same endpoint router as a mountable
+	// handler. Hosts that intentionally expose flow endpoints mount this
+	// before their authenticated admin catch-all and use Matches to let
+	// unmatched requests fall through. Mounting it is additive; endpoint
+	// dispatch inside ServeHTTP remains for existing consumers but is
+	// shadowed for requests the public mount claims.
+	PublicEndpoints() PublicEndpointHandler
 }
 
 // admin implements Interface
@@ -358,6 +365,12 @@ func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // HTTPRouter returns the shared-listener adapter (see Interface).
 func (a *admin) HTTPRouter() nodebase.HTTPRouter {
+	return a.endpoints
+}
+
+// PublicEndpoints returns the shared-listener adapter as a mountable
+// endpoint handler (see Interface).
+func (a *admin) PublicEndpoints() PublicEndpointHandler {
 	return a.endpoints
 }
 

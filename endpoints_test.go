@@ -114,6 +114,27 @@ func TestRouterReservedPrefixes(t *testing.T) {
 	}
 }
 
+func TestRouterMatchesMethodMismatch(t *testing.T) {
+	r := newEndpointRouter()
+	mount(t, r, "POST /submit")
+	if !r.Matches(httptest.NewRequest(http.MethodGet, "/submit", nil)) {
+		t.Fatal("wrong-method request on a mounted path must be claimed for 405")
+	}
+	if r.Matches(httptest.NewRequest(http.MethodGet, "/missing", nil)) {
+		t.Fatal("unmounted path must not be claimed")
+	}
+}
+
+func TestRouterServeHTTPUnmatchedReturns404(t *testing.T) {
+	r := newEndpointRouter()
+	mount(t, r, "GET /hello")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unmatched public endpoint status = %d, want 404", rec.Code)
+	}
+}
+
 func TestRouterUnregisterDoesNotWaitForHandler(t *testing.T) {
 	r := newEndpointRouter()
 	entered := make(chan struct{})

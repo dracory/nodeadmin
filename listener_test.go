@@ -84,9 +84,83 @@ func TestTriggerRoundtrip(t *testing.T) {
 	}
 }
 
-// TestTriggerBehindAuth proves listener "main" routes serve inside the
-// admin's auth middleware — an auth-protected admin protects node
-// endpoints (parity with flowadmin).
+// TestTriggerPublicEndpointRoundtrip proves the deliberately mounted
+// public endpoint surface answers without the admin credentials while
+// the compatibility dispatch inside admin.ServeHTTP remains protected.
+func TestTriggerPublicEndpointRoundtrip(t *testing.T) {
+	store := newTestStore(t)
+	admin, err := New(Options{
+		Store: store,
+		IsAccessAllowed: func(r *http.Request) bool {
+			u, p, ok := r.BasicAuth()
+			return ok && u == "admin" && p == "s3cret"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployTriggerFlow(t, admin, store, "wf-listener-public", "/public/hook", "admin", "s3cret")
+
+	public := admin.PublicEndpoints()
+	req := httptest.NewRequest(http.MethodGet, "/public/hook", nil)
+	if !public.Matches(req) {
+		t.Fatal("public endpoint handler does not claim the mounted route")
+	}
+	rec := httptest.NewRecorder()
+	public.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public endpoint must serve without admin auth: %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	admin.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/public/hook", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("in-admin endpoint dispatch must remain behind auth, got %d", rec.Code)
+	}
+}
+
+// TestPublicEndpointFallthrough exercises the composition hosts are
+// expected to use: claimed endpoint requests serve publicly, unmatched
+// paths delegate to the authenticated admin handler.
+func TestPublicEndpointFallthrough(t *testing.T) {
+	store := newTestStore(t)
+	admin, err := New(Options{
+		Store: store,
+		IsAccessAllowed: func(r *http.Request) bool {
+			u, p, ok := r.BasicAuth()
+			return ok && u == "admin" && p == "s3cret"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployTriggerFlow(t, admin, store, "wf-listener-fallthrough", "/fallthrough/hook", "admin", "s3cret")
+
+	public := admin.PublicEndpoints()
+	composed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if public.Matches(r) {
+			public.ServeHTTP(w, r)
+			return
+		}
+		admin.ServeHTTP(w, r)
+	})
+
+	rec := httptest.NewRecorder()
+	composed.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fallthrough/hook", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("claimed endpoint did not serve publicly: %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	composed.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unmatched path must fall through to authenticated admin, got %d", rec.Code)
+	}
+}
+
+// TestTriggerBehindAuth proves the compatibility endpoint dispatch
+// inside admin.ServeHTTP remains behind the admin access check for
+// existing consumers that do not mount PublicEndpoints.
 func TestTriggerBehindAuth(t *testing.T) {
 	store := newTestStore(t)
 	// Host-supplied gate: any scheme the host likes — this test's

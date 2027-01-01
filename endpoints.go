@@ -8,14 +8,22 @@ import (
 	"sync"
 )
 
+// PublicEndpointHandler is the mountable form of nodeadmin's shared
+// endpoint router. Matches reports whether ServeHTTP would claim the
+// request — including a path match with the wrong method, which claims
+// the request to answer 405 — so hosts can put unmatched paths through
+// to their ordinary authenticated admin handler.
+type PublicEndpointHandler interface {
+	http.Handler
+	Matches(r *http.Request) bool
+}
+
 // endpointRouter is nodeadmin's shared-listener adapter implementing
 // the nodes.HTTPRouter seam: nodes configured with listener "main"
-// (httpTrigger, submitIn) mount their routes here and serve on the
-// admin handler — the Node-RED model where http-in declares a path
-// and serves it on the admin port. Routes serve verbatim but are
-// dispatched inside admin.ServeHTTP, AFTER the auth middleware, so an
-// auth-protected admin protects node endpoints too (documented
-// feature; no per-route opt-out in v1).
+// (httpTrigger, submitIn) mount their routes here. The same router is
+// dispatched inside admin.ServeHTTP after auth for compatibility and is
+// exposed through PublicEndpoints for hosts that intentionally mount
+// flow endpoints before the authenticated admin surface.
 //
 // Dispatch is MANUAL, not a net/http ServeMux: the router keeps a
 // route table of parsed patterns and matches each incoming request
@@ -234,18 +242,15 @@ func (e *routeEntry) literals() int {
 	return n
 }
 
-// serve reports whether a mounted route claims the request and, if so,
-// serves it — wildcard values land on r.PathValue exactly as ServeMux
-// would set them. When the path matches a mounted route but the
-// method does not, it answers 405 (ServeMux parity).
-func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
+// lookup finds the best route for the request. The returned allowed
+// methods are populated when the path matches routes but none accepts
+// the request method.
+func (r *endpointRouter) lookup(req *http.Request) (best *routeEntry, bestValues map[string]string, allowed []string) {
 	r.mu.RLock()
-	path := req.URL.Path
-	var best *routeEntry
-	var bestValues map[string]string
-	bestLits := -1
-	var allowed []string
+	defer r.mu.RUnlock()
 
+	path := req.URL.Path
+	bestLits := -1
 	for _, e := range r.routes {
 		values, ok := e.match(path)
 		if !ok {
@@ -259,7 +264,32 @@ func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 			best, bestValues, bestLits = e, values, lits
 		}
 	}
-	r.mu.RUnlock()
+	return best, bestValues, allowed
+}
+
+// Matches reports whether a mounted route claims the request. A wrong
+// method on a matching path counts as claimed because ServeHTTP answers
+// it with 405 rather than letting it fall through to another handler.
+func (r *endpointRouter) Matches(req *http.Request) bool {
+	best, _, allowed := r.lookup(req)
+	return best != nil || len(allowed) > 0
+}
+
+// ServeHTTP serves a matching endpoint and answers unmatched requests
+// with 404. Hosts composing this handler before a catch-all should use
+// Matches first so unmatched requests can fall through instead.
+func (r *endpointRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if !r.serve(w, req) {
+		http.NotFound(w, req)
+	}
+}
+
+// serve reports whether a mounted route claims the request and, if so,
+// serves it — wildcard values land on r.PathValue exactly as ServeMux
+// would set them. When the path matches a mounted route but the
+// method does not, it answers 405 (ServeMux parity).
+func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
+	best, bestValues, allowed := r.lookup(req)
 
 	// The route entry is immutable after registration, so the handler can
 	// run after the router lock is released. Keeping the lock while a
@@ -280,3 +310,5 @@ func (r *endpointRouter) serve(w http.ResponseWriter, req *http.Request) bool {
 	best.handler.ServeHTTP(w, req)
 	return true
 }
+
+var _ PublicEndpointHandler = (*endpointRouter)(nil)
