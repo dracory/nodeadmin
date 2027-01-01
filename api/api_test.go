@@ -771,6 +771,12 @@ func TestWorkflowStopPersistsStopIntentBeforeEngineStop(t *testing.T) {
 	if !persistedWhenEngineStopped {
 		t.Fatal("deployed/paused flags were still persisted when the engine stop began")
 	}
+	a.lifecycleLocksMu.Lock()
+	remainingLocks := len(a.lifecycleLocks)
+	a.lifecycleLocksMu.Unlock()
+	if remainingLocks != 0 {
+		t.Fatalf("lifecycle lock registry retained %d entries after the operation", remainingLocks)
+	}
 }
 
 func TestWorkflowStartStopAreSerialized(t *testing.T) {

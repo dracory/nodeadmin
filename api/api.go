@@ -70,7 +70,7 @@ type Api struct {
 	// admin process. Stop persists its intent before lease release; without
 	// serialization a concurrent start can redeploy and rewrite the flag
 	// while that stop is still tearing the old run down.
-	lifecycleLocks   map[string]*sync.Mutex
+	lifecycleLocks   map[string]*lifecycleLockEntry
 	lifecycleLocksMu sync.Mutex
 	// identityProvider returns the server-side authenticated identity for
 	// audit attribution on mutations. Nil means the host did not wire one;
@@ -83,7 +83,7 @@ type Api struct {
 // engine may be nil — engine-bound endpoints then report
 // "workflow engine not available" instead of pretending to work.
 func New(store nodestore.StoreInterface, engine EngineInterface) *Api {
-	a := &Api{store: store, engine: engine, lifecycleLocks: map[string]*sync.Mutex{}}
+	a := &Api{store: store, engine: engine, lifecycleLocks: map[string]*lifecycleLockEntry{}}
 	a.mux = a.buildRoutes()
 	return a
 }
@@ -115,18 +115,37 @@ func (a *Api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mux.ServeHTTP(w, r)
 }
 
-// buildRoutes registers all API routes on a ServeMux
-
-func (a *Api) lifecycleLock(workflowID string) *sync.Mutex {
-	a.lifecycleLocksMu.Lock()
-	defer a.lifecycleLocksMu.Unlock()
-	mu := a.lifecycleLocks[workflowID]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		a.lifecycleLocks[workflowID] = mu
-	}
-	return mu
+type lifecycleLockEntry struct {
+	mu   sync.Mutex
+	refs int
 }
+
+// acquireLifecycleLock returns the unlock function for a workflow lifecycle
+// transition. References are counted before waiting so the registry entry can
+// be removed only when no operation holds or waits for it.
+func (a *Api) acquireLifecycleLock(workflowID string) func() {
+	a.lifecycleLocksMu.Lock()
+	entry := a.lifecycleLocks[workflowID]
+	if entry == nil {
+		entry = &lifecycleLockEntry{}
+		a.lifecycleLocks[workflowID] = entry
+	}
+	entry.refs++
+	a.lifecycleLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		a.lifecycleLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(a.lifecycleLocks, workflowID)
+		}
+		a.lifecycleLocksMu.Unlock()
+	}
+}
+
+// buildRoutes registers all API routes on a ServeMux
 
 func (a *Api) buildRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
