@@ -133,9 +133,20 @@ func (a *Api) fragmentExportNodeRED(w http.ResponseWriter, r *http.Request) {
 		respond(w, guapi.Error(err.Error()))
 		return
 	}
+	// ExportNodeRED emits the owning tab object because it serializes a
+	// whole workflow. A selection fragment is deliberately scopeless:
+	// keeping the tab would make a later paste look like a full-flow
+	// export and lose Node-RED's paste-into-current-tab behavior.
+	fragment := make([]map[string]any, 0, len(flow))
+	for _, item := range flow {
+		if item["type"] == "tab" {
+			continue
+		}
+		fragment = append(fragment, item)
+	}
 
 	respond(w, guapi.SuccessWithData("fragment exported successfully", map[string]any{
-		"flow": flow,
+		"flow": fragment,
 	}))
 }
 

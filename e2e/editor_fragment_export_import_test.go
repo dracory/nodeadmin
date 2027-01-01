@@ -144,9 +144,8 @@ func TestEditorFragmentMySQLConfigReferenceImport(t *testing.T) {
 
 	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
 		vm.importJson = JSON.stringify([
-			{"id":"tab1","type":"tab","label":"Main"},
 			{"id":"cfg1","type":"MySQLdatabase","host":"db.example.com","port":"3306","db":"app"},
-			{"id":"query1","type":"mysql","z":"tab1","mydb":"cfg1","x":140,"y":80,"wires":[[]]}
+			{"id":"query1","type":"mysql","mydb":"cfg1","x":140,"y":80,"wires":[[]]}
 		]);
 		vm.confirmImport();
 		return true;
@@ -185,4 +184,63 @@ func TestEditorFragmentMySQLConfigReferenceImport(t *testing.T) {
 	}
 	require.NotNil(t, exportedQuery, "exported mysql node missing")
 	require.Equal(t, check["configCanvasID"], exportedQuery["mydb"], "saved backend fragment must keep the remapped reference")
+
+	// A paste is one undo entry, and undoing a later edit must restore the
+	// already-remapped paste state rather than an intermediate node-by-node
+	// snapshot with the stale source reference.
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		vm.addNode('function', 'later edit', 240, 120, {});
+		return true;
+	})()`, new(bool)))
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		vm.undo();
+		return true;
+	})()`, new(bool)))
+	var undoCheck map[string]any
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		const data = vm.editor.drawflow.drawflow[vm.editor.module].data;
+		const entries = Object.keys(data).map(id => ({ type: data[id].class, data: data[id].data || {} }));
+		const query = entries.find(e => e.type === 'mysql');
+		return {
+			queryMydb: query && query.data.mydb,
+			nodeTypes: entries.map(e => e.type).sort()
+		};
+	})()`, &undoCheck))
+	require.Equal(t, check["configCanvasID"], undoCheck["queryMydb"], "undo must restore the remapped mysql reference")
+	require.NotContains(t, undoCheck["nodeTypes"], "function", "undo must remove the later edit")
+}
+
+// TestEditorFullFlowImportDoesNotPasteIntoCurrentTab ensures a full exported
+// flow (identified by its tab object) keeps its tab-level env/disabled
+// semantics by taking the workflow import path instead of being flattened
+// into the currently open flow as a selection fragment.
+func TestEditorFullFlowImportDoesNotPasteIntoCurrentTab(t *testing.T) {
+	srv := newTestServer(t, t.TempDir()+"/e2e-full-flow-import-route.db")
+	defer srv.close()
+	browser := newBrowser(t)
+
+	created := apiPost(t, srv.srv.URL, "/api/workflow-create",
+		map[string]any{"name": "E2E Full Flow Import Route", "nodes": []any{}, "edges": []any{}})
+	wf, _ := created["workflow"].(map[string]any)
+	id, _ := wf["id"].(string)
+
+	page, _ := mustPage(t, browser, srv.browserURL("/?controller=editor&workflow="+id))
+	waitVueApp(t, page)
+	vm := `document.getElementById('app').__vue_app__._instance.proxy`
+	waitExpr(t, page,
+		`(function(){ const vm = `+vm+`; return !!(vm.selectedWorkflow && String(vm.selectedWorkflow.id) === `+js(id)+`); })()`,
+		"workflow loaded")
+
+	var route string
+	require.NoError(t, eval(page, `(function(){ const vm = `+vm+`;
+		vm.importNodeRedFlow = function() { window.__importRoute = 'full'; };
+		vm.mergeNodeRedFragment = function() { window.__importRoute = 'fragment'; };
+		vm.importJson = JSON.stringify([
+			{"id":"tab1","type":"tab","label":"Main","disabled":true,"env":[{"name":"MODE","value":"test","type":"str"}]},
+			{"id":"query1","type":"mysql","z":"tab1","mydb":"","x":140,"y":80,"wires":[[]]}
+		]);
+		vm.confirmImport();
+		return window.__importRoute || '';
+	})()`, &route))
+	require.Equal(t, "full", route)
 }

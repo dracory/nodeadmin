@@ -1344,6 +1344,12 @@ func TestNodeREDFragmentImportExport(t *testing.T) {
 	if len(flow) == 0 {
 		t.Fatal("fragment export returned empty flow")
 	}
+	for _, item := range flow {
+		object, _ := item.(map[string]interface{})
+		if object["type"] == "tab" {
+			t.Fatalf("selection fragment must not include its owning tab: %v", flow)
+		}
+	}
 	// The wire must survive the conversion as Node-RED wires.
 	raw, _ := json.Marshal(flow)
 	if !strings.Contains(string(raw), "wires") {
