@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,6 +109,7 @@ type fakeEngine struct {
 	lastSeq    int64
 	runnerID   string
 	partialHit bool
+	onStop     func()
 
 	locations   []nodestore.RunLocationView
 	locationErr error
@@ -137,6 +139,9 @@ func (f *fakeEngine) DeployWorkflowPartial(ctx context.Context, workflow nodesto
 }
 
 func (f *fakeEngine) StopWorkflow(workflowID string) error {
+	if f.onStop != nil {
+		f.onStop()
+	}
 	delete(f.deployed, workflowID)
 	return f.stopErr
 }
@@ -742,6 +747,90 @@ func TestWorkflowStartStopStatus(t *testing.T) {
 	wf, _ = store.WorkflowFindByID(context.Background(), "wf-1")
 	if wf.GetDeployed() {
 		t.Fatal("deployed flag not cleared on stop")
+	}
+}
+
+func TestWorkflowStopPersistsStopIntentBeforeEngineStop(t *testing.T) {
+	store := newTestStore(t)
+	engine := newFakeEngine()
+	a := New(store, engine)
+	seedWorkflow(t, store, "wf-stop-order", "wf-stop-order")
+
+	env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-stop-order", "mode": "full"})
+	apiData(t, env, "/api/workflow-start")
+
+	persistedWhenEngineStopped := false
+	engine.onStop = func() {
+		workflow, err := store.WorkflowFindByID(context.Background(), "wf-stop-order")
+		if err == nil && workflow != nil && !workflow.GetDeployed() && !workflow.GetPaused() {
+			persistedWhenEngineStopped = true
+		}
+	}
+	env, _ = postAPI(t, a, "/api/workflow-stop", map[string]interface{}{"id": "wf-stop-order"})
+	apiData(t, env, "/api/workflow-stop")
+	if !persistedWhenEngineStopped {
+		t.Fatal("deployed/paused flags were still persisted when the engine stop began")
+	}
+	a.lifecycleLocksMu.Lock()
+	remainingLocks := len(a.lifecycleLocks)
+	a.lifecycleLocksMu.Unlock()
+	if remainingLocks != 0 {
+		t.Fatalf("lifecycle lock registry retained %d entries after the operation", remainingLocks)
+	}
+}
+
+func TestWorkflowStartStopAreSerialized(t *testing.T) {
+	store := newTestStore(t)
+	engine := newFakeEngine()
+	a := New(store, engine)
+	seedWorkflow(t, store, "wf-lifecycle-order", "wf-lifecycle-order")
+
+	env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-lifecycle-order", "mode": "full"})
+	apiData(t, env, "/api/workflow-start")
+
+	stopStarted := make(chan struct{})
+	releaseStop := make(chan struct{})
+	var closeStarted sync.Once
+	engine.onStop = func() {
+		closeStarted.Do(func() { close(stopStarted) })
+		<-releaseStop
+	}
+
+	stopResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-stop", map[string]interface{}{"id": "wf-lifecycle-order"})
+		stopResult <- env
+	}()
+	select {
+	case <-stopStarted:
+	case <-time.After(time.Second):
+		t.Fatal("stop did not reach the engine")
+	}
+
+	startResult := make(chan map[string]interface{}, 1)
+	go func() {
+		env, _ := postAPI(t, a, "/api/workflow-start", map[string]interface{}{"id": "wf-lifecycle-order", "mode": "full"})
+		startResult <- env
+	}()
+	select {
+	case <-startResult:
+		t.Fatal("start overlapped the in-progress stop")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(releaseStop)
+	if env := <-stopResult; env["status"] != "success" {
+		t.Fatalf("stop failed: %v", env["message"])
+	}
+	if env := <-startResult; env["status"] != "success" {
+		t.Fatalf("start failed: %v", env["message"])
+	}
+	workflow, err := store.WorkflowFindByID(context.Background(), "wf-lifecycle-order")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !workflow.GetDeployed() {
+		t.Fatal("start serialized after stop did not persist the final deployed state")
 	}
 }
 
