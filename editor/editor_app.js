@@ -3450,6 +3450,10 @@ function initEditorApp() {
                     return;
                 }
                 this.syncTabsFromEditor();
+                // editor.import fires no node-by-node history mutation that
+                // would refresh the baseline. Make the imported canvas the
+                // baseline so a later paste undo removes only that paste.
+                this.historySnapshot = this.snapshotNow();
                 this.markAllDirty();
                 this.setSaveStatus('saved', 'Imported — press Save to persist');
                 this.hideModal(this.$refs.importModal);
@@ -3466,6 +3470,10 @@ function initEditorApp() {
                     await this.loadWorkflows();
                     this.hideModal(this.$refs.importModal);
                     if (data.workflow) {
+                        if (this.dirty && !confirm('Open the imported workflow and discard unsaved changes in the current workflow? Choose Cancel to keep editing; the imported workflow remains available in the workflow list.')) {
+                            this.showToast('Node-RED flow imported — kept current workflow open', 'info');
+                            return;
+                        }
                         this.selectWorkflow(data.workflow);
                         this.showToast('Node-RED flow imported', 'success');
                     }
