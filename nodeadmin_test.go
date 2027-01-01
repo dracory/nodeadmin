@@ -1,6 +1,7 @@
 package nodeadmin
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"github.com/dracory/entitystore"
 	_ "modernc.org/sqlite"
 
+	"github.com/dracory/noderunner"
 	"github.com/dracory/nodestore"
 )
 
@@ -157,6 +159,33 @@ func newTestStore(t *testing.T) nodestore.StoreInterface {
 	}
 	t.Cleanup(func() { db.Close() })
 	return store
+}
+
+func TestClearingSeededEngineOverrideRestoresStartupValue(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.ConfigSet(context.Background(), "global_config", `{"engine":{"maxSteps":50}}`); err != nil {
+		t.Fatal(err)
+	}
+	engine := noderunner.NewWorkflowEngine()
+	engine.MaxSteps = 500
+	admin, err := New(Options{Store: store, Engine: engine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine.MaxSteps != 50 {
+		t.Fatalf("seeded override not applied: %d", engine.MaxSteps)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/?controller=settings&action=save-setting", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	admin.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"success"`) {
+		t.Fatalf("clear status/body: %d %s", rec.Code, rec.Body.String())
+	}
+	if engine.MaxSteps != 500 {
+		t.Fatalf("clearing override restored %d, want startup 500", engine.MaxSteps)
+	}
 }
 
 // TestIsAccessAllowedGate: denied requests get OnUnauthorized when
