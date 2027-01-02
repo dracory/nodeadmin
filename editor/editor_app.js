@@ -476,11 +476,11 @@ function initEditorApp() {
                     this.pushHistory();
                 }));
             // Node-level mutations dirty the canvas child flow being
-            // edited; translate (pan) and zoom are view state only.
+            // edited. Zoom remains persisted view state; panning is
+            // navigation only and never marks the workflow dirty.
             ['nodeRemoved', 'nodeMoved', 'connectionRemoved', 'nodeDataChanged']
                 .forEach(ev => this.editorOn(ev, () => { this.markFlowDirty(); }));
-            ['translate', 'zoom']
-                .forEach(ev => this.editorOn(ev, () => { this.markViewDirty(); }));
+            this.editorOn('zoom', () => { this.markViewDirty(); });
 
             // History snapshots (task 09): record meaningful mutations.
             // connectionCreated pushes only after validation (see onConnectionCreated).
